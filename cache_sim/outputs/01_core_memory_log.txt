@@ -1,0 +1,95 @@
+
+
+
+Model size (size of TOP in Bytes):17816
+Running simulation...
+Maximum simulation time = 100000000 cycles
+
+
+(0,0)TOP.P      :start: EXECUTION_DELAY=1 P_LOAD=0.3 P_STORE=0.2 TOTAL_INSTRUCTIONS=8
+(0,0)TOP.P      :instr    0 | send    IFETCH addr=0x00000000 size= 4
+(1,0)TOP.C      :got  IFETCH addr=0x00000000 size= 4  -> cache disabled, pass to memory
+(2,0)TOP.M      :got  IFETCH addr=0x00000000 size= 4  -> data=[00 01 02 03]
+(12,1)TOP.M     :send response OK
+(13,1)TOP.C     :send response OK data=[00 01 02 03]
+(14,0)TOP.P     :instr    0 | receive IFETCH addr=0x00000000 data=[00 01 02 03]  (latency 14 cycles)
+(15,0)TOP.P     :instr    1 | send    IFETCH addr=0x00000004 size= 4
+(16,0)TOP.C     :got  IFETCH addr=0x00000004 size= 4  -> cache disabled, pass to memory
+(17,0)TOP.M     :got  IFETCH addr=0x00000004 size= 4  -> data=[04 05 06 07]
+(27,1)TOP.M     :send response OK
+(28,1)TOP.C     :send response OK data=[04 05 06 07]
+(29,0)TOP.P     :instr    1 | receive IFETCH addr=0x00000004 data=[04 05 06 07]  (latency 14 cycles)
+(30,0)TOP.P     :instr    1 | send    LOAD   addr=0x0000832c size= 4
+(31,0)TOP.C     :got  LOAD   addr=0x0000832c size= 4  -> cache disabled, pass to memory
+(32,0)TOP.M     :got  LOAD   addr=0x0000832c size= 4  -> data=[2c 2d 2e 2f]
+(42,1)TOP.M     :send response OK
+(43,1)TOP.C     :send response OK data=[2c 2d 2e 2f]
+(44,0)TOP.P     :instr    1 | receive LOAD   addr=0x0000832c data=[2c 2d 2e 2f]  (latency 14 cycles)
+(44,0)TOP.P     :instr    1 | send    STORE  addr=0x00008300 size= 4 data=[17 a3 80 90]
+(45,0)TOP.C     :got  STORE  addr=0x00008300 size= 4 data=[17 a3 80 90]  -> cache disabled, pass to memory
+(46,0)TOP.M     :got  STORE  addr=0x00008300 size= 4 data=[17 a3 80 90]
+(56,1)TOP.M     :send response OK
+(57,1)TOP.C     :send response OK
+(58,0)TOP.P     :instr    1 | done    STORE  addr=0x00008300  (latency 14 cycles)
+(58,0)TOP.P     :instr    2 | send    IFETCH addr=0x00000008 size= 4
+(59,0)TOP.C     :got  IFETCH addr=0x00000008 size= 4  -> cache disabled, pass to memory
+(60,0)TOP.M     :got  IFETCH addr=0x00000008 size= 4  -> data=[08 09 0a 0b]
+(70,1)TOP.M     :send response OK
+(71,1)TOP.C     :send response OK data=[08 09 0a 0b]
+(72,0)TOP.P     :instr    2 | receive IFETCH addr=0x00000008 data=[08 09 0a 0b]  (latency 14 cycles)
+(73,0)TOP.P     :instr    2 | send    LOAD   addr=0x0000811c size= 4
+(74,0)TOP.C     :got  LOAD   addr=0x0000811c size= 4  -> cache disabled, pass to memory
+(75,0)TOP.M     :got  LOAD   addr=0x0000811c size= 4  -> data=[1c 1d 1e 1f]
+(85,1)TOP.M     :send response OK
+(86,1)TOP.C     :send response OK data=[1c 1d 1e 1f]
+(87,0)TOP.P     :instr    2 | receive LOAD   addr=0x0000811c data=[1c 1d 1e 1f]  (latency 14 cycles)
+(87,0)TOP.P     :instr    3 | send    IFETCH addr=0x0000000c size= 4
+(88,0)TOP.C     :got  IFETCH addr=0x0000000c size= 4  -> cache disabled, pass to memory
+(89,0)TOP.M     :got  IFETCH addr=0x0000000c size= 4  -> data=[0c 0d 0e 0f]
+(99,1)TOP.M     :send response OK
+(100,1)TOP.C    :send response OK data=[0c 0d 0e 0f]
+(101,0)TOP.P    :instr    3 | receive IFETCH addr=0x0000000c data=[0c 0d 0e 0f]  (latency 14 cycles)
+(102,0)TOP.P    :instr    4 | send    IFETCH addr=0x00000010 size= 4
+(103,0)TOP.C    :got  IFETCH addr=0x00000010 size= 4  -> cache disabled, pass to memory
+(104,0)TOP.M    :got  IFETCH addr=0x00000010 size= 4  -> data=[10 11 12 13]
+(114,1)TOP.M    :send response OK
+(115,1)TOP.C    :send response OK data=[10 11 12 13]
+(116,0)TOP.P    :instr    4 | receive IFETCH addr=0x00000010 data=[10 11 12 13]  (latency 14 cycles)
+(117,0)TOP.P    :instr    5 | send    IFETCH addr=0x00000014 size= 4
+(118,0)TOP.C    :got  IFETCH addr=0x00000014 size= 4  -> cache disabled, pass to memory
+(119,0)TOP.M    :got  IFETCH addr=0x00000014 size= 4  -> data=[14 15 16 17]
+(129,1)TOP.M    :send response OK
+(130,1)TOP.C    :send response OK data=[14 15 16 17]
+(131,0)TOP.P    :instr    5 | receive IFETCH addr=0x00000014 data=[14 15 16 17]  (latency 14 cycles)
+(132,0)TOP.P    :instr    6 | send    IFETCH addr=0x00000018 size= 4
+(133,0)TOP.C    :got  IFETCH addr=0x00000018 size= 4  -> cache disabled, pass to memory
+(134,0)TOP.M    :got  IFETCH addr=0x00000018 size= 4  -> data=[18 19 1a 1b]
+(144,1)TOP.M    :send response OK
+(145,1)TOP.C    :send response OK data=[18 19 1a 1b]
+(146,0)TOP.P    :instr    6 | receive IFETCH addr=0x00000018 data=[18 19 1a 1b]  (latency 14 cycles)
+(147,0)TOP.P    :instr    7 | send    IFETCH addr=0x0000001c size= 4
+(148,0)TOP.C    :got  IFETCH addr=0x0000001c size= 4  -> cache disabled, pass to memory
+(149,0)TOP.M    :got  IFETCH addr=0x0000001c size= 4  -> data=[1c 1d 1e 1f]
+(159,1)TOP.M    :send response OK
+(160,1)TOP.C    :send response OK data=[1c 1d 1e 1f]
+(161,0)TOP.P    :instr    7 | receive IFETCH addr=0x0000001c data=[1c 1d 1e 1f]  (latency 14 cycles)
+(162,0)TOP.P    :all 8 instructions completed
+
+======================== SIMULATION REPORT ========================
+  stop reason            : program finished
+  TOTAL EXECUTION TIME   : 162 cycles
+  parameters             : EXECUTION_DELAY=1 CACHE_DELAY=1 MEMORY_DELAY=10 P_LOAD=0.3 P_STORE=0.2
+  Processor:
+    instructions completed : 8
+    IFETCH / LOAD / STORE  : 8 / 2 / 1
+    errors from memory     : 0
+    data mismatches        : 0   (all loads returned correct data)
+    cycles waiting for mem : 154
+    avg memory latency     : 14 cycles
+    CPI (cycles/instr)     : 20.25
+  Cache: DISABLED (11 requests passed to memory)
+  Memory (SIZE=65536 bytes, DELAY=10):
+    reads / writes / errors : 10 / 1 / 0
+RESULT cycles=162 instructions=8 hits=0 misses=0 writebacks=0 mem_writes=0 mem_accesses=11 mismatches=0
+
+Simulation stopped at time (162,1)

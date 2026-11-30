@@ -1,0 +1,8 @@
+DATA_SPAN(bytes)  RESULT
+256               RESULT cycles=110291 instructions=20000 hits=30017 misses=16 writebacks=0 mem_writes=0 mem_accesses=16 mismatches=0
+512               RESULT cycles=110387 instructions=20000 hits=30009 misses=24 writebacks=0 mem_writes=0 mem_accesses=24 mismatches=0
+1024              RESULT cycles=162083 instructions=20000 hits=26993 misses=3040 writebacks=1292 mem_writes=0 mem_accesses=4332 mismatches=0
+2048              RESULT cycles=234251 instructions=20000 hits=22817 misses=7216 writebacks=3130 mem_writes=0 mem_accesses=10346 mismatches=0
+4096              RESULT cycles=264695 instructions=20000 hits=20784 misses=9249 writebacks=3634 mem_writes=0 mem_accesses=12883 mismatches=0
+8192              RESULT cycles=279527 instructions=20000 hits=19726 misses=10307 writebacks=3812 mem_writes=0 mem_accesses=14119 mismatches=0
+16384             RESULT cycles=286931 instructions=20000 hits=19188 misses=10845 writebacks=3891 mem_writes=0 mem_accesses=14736 mismatches=0

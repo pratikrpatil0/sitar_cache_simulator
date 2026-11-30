@@ -1,0 +1,762 @@
+procedure MemPort
+
+    include $
+    #ifndef SIM_SHARED_DEFINITIONS
+    #define SIM_SHARED_DEFINITIONS
+    #include <cstdint>
+    #include <cstring>
+    #include <cstdlib>
+    #include <string>
+    #include <sstream>
+    #include <iomanip>
+    #include <iostream>
+    #include <random>
+    #include <map>
+    #include <vector>
+    #include <algorithm>
+
+    enum AccessType : uint8_t { IFETCH = 0, LOAD = 1, STORE = 2, ATOMICLOADSTORE = 3 };
+
+    enum AccessSize : uint8_t { WORD = 4, DOUBLEWORD = 8, QUADWORD = 16 };
+
+    enum ErrorStatus : uint8_t {
+        STATUS_OK            = 0,
+        STATUS_OUT_OF_BOUNDS = 1,
+        STATUS_MISALIGNED    = 2,
+        STATUS_BAD_SIZE      = 3
+    };
+
+    enum WritePolicy { WRITE_BACK = 0, WRITE_THROUGH = 1 };
+    enum ReplPolicy  { REPL_LRU   = 0, REPL_RANDOM   = 1 };
+
+    const int MAX_DATA_BYTES = 64;
+
+    #pragma pack(push, 1)
+    struct Request {
+        uint32_t address;
+        uint8_t  type;
+        uint8_t  size;
+        uint8_t  data[MAX_DATA_BYTES];
+    };
+    struct Response {
+        uint8_t  status;
+        uint8_t  size;
+        uint8_t  data[MAX_DATA_BYTES];
+    };
+    #pragma pack(pop)
+
+    #define REQ_BYTES  70
+    #define RESP_BYTES 66
+    static_assert(sizeof(Request)  == REQ_BYTES,  "update the width 70 of request nets/ports");
+    static_assert(sizeof(Response) == RESP_BYTES, "update the width 66 of response nets/ports");
+
+    inline uint8_t initialByte(uint32_t address) { return (uint8_t)(address & 0xFF); }
+
+    inline void putWordBE(uint8_t* b, uint32_t v) {
+        b[0] = (v >> 24) & 0xFF;  b[1] = (v >> 16) & 0xFF;  b[2] = (v >> 8) & 0xFF;  b[3] = v & 0xFF;
+    }
+    inline uint32_t getWordBE(const uint8_t* b) {
+        return ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | (uint32_t)b[3];
+    }
+    inline uint32_t initialWord(uint32_t address) {
+        uint8_t b[4];
+        for (int i = 0; i < 4; i++) b[i] = initialByte(address + i);
+        return getWordBE(b);
+    }
+
+    inline const char* typeName(uint8_t type) {
+        switch (type) {
+            case IFETCH:          return "IFETCH";
+            case LOAD:            return "LOAD  ";
+            case STORE:           return "STORE ";
+            case ATOMICLOADSTORE: return "ATOMIC";
+            default:              return "??????";
+        }
+    }
+    inline const char* statusName(uint8_t status) {
+        switch (status) {
+            case STATUS_OK:            return "OK";
+            case STATUS_OUT_OF_BOUNDS: return "OUT_OF_BOUNDS";
+            case STATUS_MISALIGNED:    return "MISALIGNED";
+            case STATUS_BAD_SIZE:      return "BAD_SIZE";
+            default:                   return "UNKNOWN_ERROR";
+        }
+    }
+    inline std::string hex32(uint32_t v) {
+        std::ostringstream s;
+        s << "0x" << std::hex << std::setw(8) << std::setfill('0') << v;
+        return s.str();
+    }
+    inline std::string bytesToString(const uint8_t* data, int n, int max_shown = 16) {
+        std::ostringstream s;
+        for (int i = 0; i < n && i < max_shown; i++)
+            s << (i ? " " : "") << std::hex << std::setw(2) << std::setfill('0') << (int)data[i];
+        if (n > max_shown) s << " ...";
+        return s.str();
+    }
+    inline std::string requestToString(const Request& r) {
+        std::ostringstream s;
+        s << typeName(r.type) << " addr=" << hex32(r.address) << " size=" << std::setw(2) << (int)r.size;
+        if (r.type == STORE || r.type == ATOMICLOADSTORE)
+            s << " data=[" << bytesToString(r.data, r.size) << "]";
+        return s.str();
+    }
+    inline bool isPowerOfTwo(int x) { return x > 0 && (x & (x - 1)) == 0; }
+
+    inline long envInt(const char* name, long def) {
+        const char* v = std::getenv(name);  return v ? std::atol(v) : def;
+    }
+    inline double envDouble(const char* name, double def) {
+        const char* v = std::getenv(name);  return v ? std::atof(v) : def;
+    }
+    inline std::string envString(const char* name, const std::string& def) {
+        const char* v = std::getenv(name);  return v ? std::string(v) : def;
+    }
+    #endif
+    $
+
+    decl $
+    outport<REQ_BYTES>*  req_port;
+    inport<RESP_BYTES>*  resp_port;
+    Request  req;
+    Response resp;
+    token<REQ_BYTES>  req_token;
+    token<RESP_BYTES> resp_token;
+    bool sent;
+    bool received;
+    $
+    init $ req_port = nullptr; resp_port = nullptr; $
+
+    behavior
+        $sent = false;$;
+        do
+            wait until (this_phase == 1);
+            $
+            sitar::pack(req_token, req);
+            sent = req_port->push(req_token);
+            $;
+            if (not sent) then wait; end if;
+        while (not sent) end do;
+
+        $received = false;$;
+        do
+            wait until (this_phase == 0);
+            $received = resp_port->pull(resp_token);$;
+            if (not received) then wait; end if;
+        while (not received) end do;
+
+        $sitar::unpack(resp_token, resp);$;
+    end behavior
+end procedure
+
+module Processor
+    outport req_out : width 70
+    inport  resp_in : width 66
+
+    procedure mem : MemPort
+
+    decl $
+    int      EXECUTION_DELAY;
+    double   P_LOAD;
+    double   P_STORE;
+    uint64_t TOTAL_INSTRUCTIONS;
+    uint32_t CODE_BASE, CODE_SIZE;
+    uint32_t DATA_BASE, DATA_SPAN;
+    unsigned SEED;
+
+    uint32_t pc;
+    bool     do_load, do_store;
+    bool     finished;
+    std::mt19937 rng;
+    std::map<uint32_t, uint32_t> shadow;
+
+    uint64_t instructions_done, n_ifetch, n_load, n_store, n_atomic;
+    uint64_t n_errors, n_data_mismatch;
+    uint64_t total_wait_cycles;
+    uint64_t issue_cycle, finish_cycle;
+
+    void issue(uint8_t type, uint32_t address, uint64_t now) {
+        memset(&mem.req, 0, sizeof(Request));
+        mem.req.type    = type;
+        mem.req.address = address;
+        mem.req.size    = WORD;
+        if (type == STORE || type == ATOMICLOADSTORE)
+            putWordBE(mem.req.data, (uint32_t)rng());
+        issue_cycle = now;
+        log << std::endl << "instr " << std::setw(4) << instructions_done
+            << " | send    " << requestToString(mem.req);
+    }
+
+    void complete(uint64_t now) {
+        Request&  q = mem.req;
+        Response& r = mem.resp;
+        uint64_t latency = now - issue_cycle;
+        total_wait_cycles += latency;
+        if (q.type == IFETCH) n_ifetch++;
+        if (q.type == LOAD)   n_load++;
+        if (q.type == STORE)  n_store++;
+        if (q.type == ATOMICLOADSTORE) n_atomic++;
+
+        if (r.status != STATUS_OK) {
+            n_errors++;
+            log << std::endl << "instr " << std::setw(4) << instructions_done
+                << " | ERROR   " << typeName(q.type) << " addr=" << hex32(q.address)
+                << " -> " << statusName(r.status);
+            return;
+        }
+        if (q.type == STORE) {
+            shadow[q.address] = getWordBE(q.data);
+            log << std::endl << "instr " << std::setw(4) << instructions_done
+                << " | done    STORE  addr=" << hex32(q.address)
+                << "  (latency " << latency << " cycles)";
+            return;
+        }
+        uint32_t got      = getWordBE(r.data);
+        uint32_t expected = shadow.count(q.address) ? shadow[q.address] : initialWord(q.address);
+        log << std::endl << "instr " << std::setw(4) << instructions_done
+            << " | receive " << typeName(q.type) << " addr=" << hex32(q.address)
+            << " data=[" << bytesToString(r.data, r.size) << "]"
+            << "  (latency " << latency << " cycles)";
+        if (got != expected) {
+            n_data_mismatch++;
+            log << "  <-- DATA MISMATCH, expected " << hex32(expected);
+        }
+        if (q.type == ATOMICLOADSTORE) shadow[q.address] = getWordBE(q.data);
+    }
+
+    bool chance(double p) { return std::uniform_real_distribution<double>(0.0, 1.0)(rng) < p; }
+    uint32_t randomDataAddress() { return DATA_BASE + (rng() % (DATA_SPAN / 4)) * 4; }
+    uint32_t nextPc() { return CODE_BASE + ((pc - CODE_BASE + 4) % CODE_SIZE); }
+
+    void printStats() {
+        uint64_t accesses = std::max<uint64_t>(1, n_ifetch + n_load + n_store + n_atomic);
+        std::cout << "\n  Processor:"
+                  << "\n    instructions completed : " << instructions_done
+                  << "\n    IFETCH / LOAD / STORE  : " << n_ifetch << " / " << n_load << " / " << n_store
+                  << "\n    errors from memory     : " << n_errors
+                  << "\n    data mismatches        : " << n_data_mismatch
+                  << (n_data_mismatch == 0 ? "   (all loads returned correct data)" : "   <-- BUG!")
+                  << "\n    cycles waiting for mem : " << total_wait_cycles
+                  << "\n    avg memory latency     : " << (double)total_wait_cycles / accesses << " cycles"
+                  << "\n    CPI (cycles/instr)     : "
+                  << (double)finish_cycle / std::max<uint64_t>(1, instructions_done);
+    }
+    $
+
+    init $
+    EXECUTION_DELAY = 1;  P_LOAD = 0.3;  P_STORE = 0.2;  TOTAL_INSTRUCTIONS = 20;
+    CODE_BASE = 0;  CODE_SIZE = 256;  DATA_BASE = 0x8000;  DATA_SPAN = 1024;  SEED = 1;
+    pc = 0;  do_load = false;  do_store = false;  finished = false;
+    instructions_done = n_ifetch = n_load = n_store = n_atomic = 0;
+    n_errors = n_data_mismatch = total_wait_cycles = issue_cycle = finish_cycle = 0;
+    mem.req_port  = &req_out;
+    mem.resp_port = &resp_in;
+    $
+
+    behavior
+        $
+        rng.seed(SEED);
+        pc = CODE_BASE;
+        log << std::endl << "start: EXECUTION_DELAY=" << EXECUTION_DELAY << " P_LOAD=" << P_LOAD
+            << " P_STORE=" << P_STORE << " TOTAL_INSTRUCTIONS=" << TOTAL_INSTRUCTIONS;
+        $;
+
+        do
+            $issue(IFETCH, pc, current_time.cycle());$;
+            run mem;
+            $complete(current_time.cycle());  pc = nextPc();$;
+
+            if (EXECUTION_DELAY > 0) then
+                wait(EXECUTION_DELAY, 0);
+            end if;
+
+            $do_load = chance(P_LOAD);$;
+            if (do_load) then
+                $issue(LOAD, randomDataAddress(), current_time.cycle());$;
+                run mem;
+                $complete(current_time.cycle());$;
+            end if;
+
+            $do_store = chance(P_STORE);$;
+            if (do_store) then
+                $issue(STORE, randomDataAddress(), current_time.cycle());$;
+                run mem;
+                $complete(current_time.cycle());$;
+            end if;
+
+            $instructions_done++;$;
+        while (instructions_done < TOTAL_INSTRUCTIONS) end do;
+
+        $
+        finished     = true;
+        finish_cycle = current_time.cycle();
+        log << std::endl << "all " << TOTAL_INSTRUCTIONS << " instructions completed";
+        $;
+    end behavior
+end module
+
+module Memory
+    parameter int SIZE = 65536
+
+    inport  req_in   : width 70
+    outport resp_out : width 66
+
+    include $#include "MemPort.h"$
+
+    decl $
+    int DELAY;
+    std::vector<uint8_t> bytes;
+    token<REQ_BYTES>  req_token;
+    token<RESP_BYTES> resp_token;
+    Request  req;
+    Response resp;
+    bool     got_request;
+    uint64_t n_reads, n_writes, n_errors;
+
+    void serve() {
+        memset(&resp, 0, sizeof(Response));
+        resp.status = STATUS_OK;
+        if (req.size == 0 || req.size > MAX_DATA_BYTES || !isPowerOfTwo(req.size))
+            resp.status = STATUS_BAD_SIZE;
+        else if (req.address % req.size != 0)
+            resp.status = STATUS_MISALIGNED;
+        else if ((uint64_t)req.address + req.size > (uint64_t)SIZE)
+            resp.status = STATUS_OUT_OF_BOUNDS;
+
+        if (resp.status != STATUS_OK) {
+            n_errors++;
+            log << std::endl << "got  " << requestToString(req) << "  -> ERROR " << statusName(resp.status);
+            return;
+        }
+        uint8_t* location = &bytes[req.address];
+        if (req.type == IFETCH || req.type == LOAD || req.type == ATOMICLOADSTORE) {
+            memcpy(resp.data, location, req.size);
+            resp.size = req.size;
+            n_reads++;
+        }
+        if (req.type == STORE || req.type == ATOMICLOADSTORE) {
+            memcpy(location, req.data, req.size);
+            n_writes++;
+        }
+        log << std::endl << "got  " << requestToString(req);
+        if (resp.size > 0) log << "  -> data=[" << bytesToString(resp.data, resp.size) << "]";
+    }
+
+    void printStats() {
+        std::cout << "\n  Memory (SIZE=" << SIZE << " bytes, DELAY=" << DELAY << "):"
+                  << "\n    reads / writes / errors : " << n_reads << " / " << n_writes << " / " << n_errors;
+    }
+    $
+
+    init $
+    DELAY = 10;
+    bytes.resize(SIZE);
+    for (uint32_t a = 0; a < (uint32_t)SIZE; a++) bytes[a] = initialByte(a);
+    n_reads = n_writes = n_errors = 0;
+    got_request = false;
+    $
+
+    behavior
+        do
+            $got_request = false;$;
+            do
+                wait until (this_phase == 0);
+                $got_request = req_in.pull(req_token);$;
+                if (not got_request) then wait; end if;
+            while (not got_request) end do;
+
+            $sitar::unpack(req_token, req);  serve();$;
+
+            if (DELAY > 0) then
+                wait(DELAY, 0);
+            end if;
+
+            wait until (this_phase == 1);
+            $
+            sitar::pack(resp_token, resp);
+            if (!resp_out.push(resp_token))
+                log << std::endl << "WARNING: response net full, response lost";
+            log << std::endl << "send response " << statusName(resp.status);
+            $;
+        while (1) end do;
+    end behavior
+end module
+
+module Cache
+    parameter int NUM_SETS   = 16
+    parameter int NUM_WAYS   = 2
+    parameter int BLOCK_SIZE = 32
+
+    inport  cpu_req_in   : width 70
+    outport cpu_resp_out : width 66
+    outport mem_req_out  : width 70
+    inport  mem_resp_in  : width 66
+
+    procedure mem : MemPort
+
+    decl $
+    bool     ENABLED;
+    int      HIT_DELAY;
+    int      WRITE_POLICY;
+    bool     WRITE_ALLOCATE;
+    int      REPLACEMENT;
+    unsigned SEED;
+
+    struct Line {
+        bool     valid;
+        bool     dirty;
+        uint32_t tag;
+        uint64_t last_used;
+        uint8_t  data[BLOCK_SIZE];
+    };
+    Line lines[NUM_SETS][NUM_WAYS];
+
+    token<REQ_BYTES>  req_token;
+    token<RESP_BYTES> resp_token;
+    Request  req;
+    Response resp;
+    bool     got_request;
+    uint32_t set_idx, tag, offset;
+    int      way;
+    bool     is_write;
+
+    bool do_bypass;
+    bool line_ready;
+    bool do_writeback;
+    bool do_fill;
+    bool do_write_around;
+    bool do_write_through;
+
+    uint64_t access_clock;
+    std::mt19937 rng;
+
+    uint64_t n_requests, n_hits, n_misses;
+    uint64_t n_read_hits, n_read_misses, n_write_hits, n_write_misses;
+    uint64_t n_fills, n_writebacks, n_mem_writes, n_errors;
+
+    uint32_t blockAddress(uint32_t t, uint32_t s) { return (t * NUM_SETS + s) * BLOCK_SIZE; }
+
+    int findWay() {
+        for (int w = 0; w < NUM_WAYS; w++)
+            if (lines[set_idx][w].valid && lines[set_idx][w].tag == tag) return w;
+        return -1;
+    }
+
+    int chooseVictim() {
+        for (int w = 0; w < NUM_WAYS; w++)
+            if (!lines[set_idx][w].valid) return w;
+        if (REPLACEMENT == REPL_RANDOM) return rng() % NUM_WAYS;
+        int lru = 0;
+        for (int w = 1; w < NUM_WAYS; w++)
+            if (lines[set_idx][w].last_used < lines[set_idx][lru].last_used) lru = w;
+        return lru;
+    }
+
+    void lookup() {
+        memset(&resp, 0, sizeof(Response));
+        resp.status = STATUS_OK;
+        do_bypass = line_ready = do_writeback = do_fill = do_write_around = do_write_through = false;
+        is_write = (req.type == STORE || req.type == ATOMICLOADSTORE);
+
+        if (!ENABLED) {
+            n_requests++;
+            do_bypass = true;
+            log << std::endl << "got  " << requestToString(req) << "  -> cache disabled, pass to memory";
+            return;
+        }
+
+        offset  = req.address % BLOCK_SIZE;
+        set_idx = (req.address / BLOCK_SIZE) % NUM_SETS;
+        tag     = req.address / (BLOCK_SIZE * NUM_SETS);
+        log << std::endl << "got  " << requestToString(req)
+            << "  [set=" << set_idx << " tag=0x" << std::hex << tag << std::dec << " off=" << offset << "]";
+
+        if (req.size == 0 || req.size > BLOCK_SIZE || !isPowerOfTwo(req.size)) {
+            resp.status = STATUS_BAD_SIZE;
+        } else if (req.address % req.size != 0) {
+            resp.status = STATUS_MISALIGNED;
+        }
+        if (resp.status != STATUS_OK) {
+            n_errors++;
+            log << "  -> ERROR " << statusName(resp.status);
+            return;
+        }
+        n_requests++;
+
+        way = findWay();
+        if (way >= 0) {
+            n_hits++;
+            if (is_write) n_write_hits++; else n_read_hits++;
+            line_ready = true;
+            log << "  -> HIT (way " << way << ")";
+            return;
+        }
+
+        n_misses++;
+        if (is_write) n_write_misses++; else n_read_misses++;
+        if (req.type == STORE && !WRITE_ALLOCATE) {
+            do_write_around = true;
+            log << "  -> MISS, no-write-allocate: store goes directly to memory";
+            return;
+        }
+        way = chooseVictim();
+        Line& victim = lines[set_idx][way];
+        log << "  -> MISS, use way " << way;
+        if (victim.valid && victim.dirty) {
+            do_writeback = true;
+            log << ", evict DIRTY block " << hex32(blockAddress(victim.tag, set_idx)) << " (write back)";
+        } else if (victim.valid) {
+            log << ", evict clean block " << hex32(blockAddress(victim.tag, set_idx));
+        }
+        do_fill = true;
+    }
+
+    void prepareWriteback() {
+        Line& victim = lines[set_idx][way];
+        memset(&mem.req, 0, sizeof(Request));
+        mem.req.type    = STORE;
+        mem.req.address = blockAddress(victim.tag, set_idx);
+        mem.req.size    = BLOCK_SIZE;
+        memcpy(mem.req.data, victim.data, BLOCK_SIZE);
+    }
+    void finishWriteback() {
+        if (mem.resp.status != STATUS_OK) {
+            n_errors++;
+            resp.status = mem.resp.status;
+            do_fill = false;
+            log << std::endl << "write-back of " << hex32(mem.req.address) << " FAILED: "
+                << statusName(mem.resp.status) << " (victim kept, request aborted)";
+            return;
+        }
+        lines[set_idx][way].dirty = false;
+        n_writebacks++;
+        log << std::endl << "write-back of " << hex32(mem.req.address) << " done";
+    }
+
+    void prepareFill() {
+        memset(&mem.req, 0, sizeof(Request));
+        mem.req.type    = LOAD;
+        mem.req.address = req.address - offset;
+        mem.req.size    = BLOCK_SIZE;
+    }
+    void finishFill() {
+        if (mem.resp.status != STATUS_OK) {
+            resp.status = mem.resp.status;
+            n_errors++;
+            log << std::endl << "block fetch failed: " << statusName(mem.resp.status);
+            return;
+        }
+        Line& line = lines[set_idx][way];
+        line.valid = true;
+        line.dirty = false;
+        line.tag   = tag;
+        memcpy(line.data, mem.resp.data, BLOCK_SIZE);
+        line_ready = true;
+        n_fills++;
+        log << std::endl << "block " << hex32(mem.req.address) << " installed in set "
+            << set_idx << " way " << way << ": [" << bytesToString(line.data, BLOCK_SIZE, 8) << "]";
+    }
+
+    void accessLine() {
+        if (!line_ready) return;
+        Line& line = lines[set_idx][way];
+        line.last_used = ++access_clock;
+        uint8_t* p = &line.data[offset];
+        if (req.type != STORE) {
+            memcpy(resp.data, p, req.size);
+            resp.size = req.size;
+        }
+        if (is_write) {
+            memcpy(p, req.data, req.size);
+            if (WRITE_POLICY == WRITE_BACK) line.dirty = true;
+            else                            do_write_through = true;
+        }
+    }
+
+    void prepareMemoryWrite() {
+        mem.req      = req;
+        mem.req.type = STORE;
+    }
+    void finishMemoryWrite() {
+        n_mem_writes++;
+        if (do_write_around) resp.status = mem.resp.status;
+        log << std::endl << "store " << hex32(req.address) << " written to memory ("
+            << (do_write_around ? "write-around" : "write-through") << ")";
+    }
+
+    void printStats() {
+        if (!ENABLED) {
+            std::cout << "\n  Cache: DISABLED (" << n_requests << " requests passed to memory)";
+            return;
+        }
+        int dirty_left = 0;
+        for (int s = 0; s < NUM_SETS; s++)
+            for (int w = 0; w < NUM_WAYS; w++)
+                if (lines[s][w].valid && lines[s][w].dirty) dirty_left++;
+        double hit_rate = n_requests ? 100.0 * n_hits / n_requests : 0.0;
+        std::cout << "\n  Cache (" << NUM_SETS << " sets x " << NUM_WAYS << " ways x " << BLOCK_SIZE
+                  << " B = " << NUM_SETS * NUM_WAYS * BLOCK_SIZE << " B, "
+                  << (WRITE_POLICY == WRITE_BACK ? "write-back" : "write-through") << ", "
+                  << (WRITE_ALLOCATE ? "write-allocate" : "no-write-allocate") << ", "
+                  << (REPLACEMENT == REPL_LRU ? "LRU" : "RANDOM") << ", HIT_DELAY=" << HIT_DELAY << "):"
+                  << "\n    requests               : " << n_requests
+                  << "\n    hits / misses          : " << n_hits << " / " << n_misses
+                  << "   (hit rate " << std::fixed << std::setprecision(2) << hit_rate << " %)" << std::defaultfloat
+                  << "\n    read  hits / misses    : " << n_read_hits  << " / " << n_read_misses
+                  << "\n    write hits / misses    : " << n_write_hits << " / " << n_write_misses
+                  << "\n    block fetches (fills)  : " << n_fills
+                  << "\n    write-backs (dirty)    : " << n_writebacks
+                  << "\n    stores sent to memory  : " << n_mem_writes << "   (write-through / write-around)"
+                  << "\n    dirty lines at end     : " << dirty_left
+                  << "\n    errors                 : " << n_errors;
+    }
+    $
+
+    init $
+    static_assert(BLOCK_SIZE >= 16 && BLOCK_SIZE <= MAX_DATA_BYTES, "BLOCK_SIZE must be 16..64");
+    static_assert((NUM_SETS & (NUM_SETS - 1)) == 0 && (NUM_WAYS & (NUM_WAYS - 1)) == 0
+                  && (BLOCK_SIZE & (BLOCK_SIZE - 1)) == 0, "cache parameters must be powers of 2");
+    ENABLED = true;  HIT_DELAY = 1;  WRITE_POLICY = WRITE_BACK;  WRITE_ALLOCATE = true;
+    REPLACEMENT = REPL_LRU;  SEED = 1;
+    memset(lines, 0, sizeof(lines));
+    access_clock = 0;
+    n_requests = n_hits = n_misses = n_read_hits = n_read_misses = n_write_hits = n_write_misses = 0;
+    n_fills = n_writebacks = n_mem_writes = n_errors = 0;
+    got_request = false;
+    mem.req_port  = &mem_req_out;
+    mem.resp_port = &mem_resp_in;
+    $
+
+    behavior
+        $rng.seed(SEED);$;
+        do
+            $got_request = false;$;
+            do
+                wait until (this_phase == 0);
+                $got_request = cpu_req_in.pull(req_token);$;
+                if (not got_request) then wait; end if;
+            while (not got_request) end do;
+
+            $sitar::unpack(req_token, req);  lookup();$;
+
+            if (do_bypass) then
+                $mem.req = req;$;
+                run mem;
+                $resp = mem.resp;$;
+            end if;
+
+            if (do_writeback) then
+                $prepareWriteback();$;
+                run mem;
+                $finishWriteback();$;
+            end if;
+
+            if (do_fill) then
+                $prepareFill();$;
+                run mem;
+                $finishFill();$;
+            end if;
+
+            $accessLine();$;
+
+            if (do_write_through or do_write_around) then
+                $prepareMemoryWrite();$;
+                run mem;
+                $finishMemoryWrite();$;
+            end if;
+
+            if (HIT_DELAY > 0 and not do_bypass) then
+                wait(HIT_DELAY, 0);
+            end if;
+
+            wait until (this_phase == 1);
+            $
+            sitar::pack(resp_token, resp);
+            if (!cpu_resp_out.push(resp_token))
+                log << std::endl << "WARNING: response net full, response lost";
+            log << std::endl << "send response " << statusName(resp.status);
+            if (resp.size > 0 && resp.status == STATUS_OK)
+                log << " data=[" << bytesToString(resp.data, resp.size) << "]";
+            $;
+        while (1) end do;
+    end behavior
+end module
+
+module Top
+    submodule P : Processor
+    submodule C : Cache<16, 2, 32>
+    submodule M : Memory<65536>
+
+    net n_cpu_req  : capacity 1 width 70
+    net n_cpu_resp : capacity 1 width 66
+    net n_mem_req  : capacity 1 width 70
+    net n_mem_resp : capacity 1 width 66
+
+    P.req_out      => n_cpu_req
+    C.cpu_req_in   <= n_cpu_req
+    C.cpu_resp_out => n_cpu_resp
+    P.resp_in      <= n_cpu_resp
+
+    C.mem_req_out  => n_mem_req
+    M.req_in       <= n_mem_req
+    M.resp_out     => n_mem_resp
+    C.mem_resp_in  <= n_mem_resp
+
+    include $#include "MemPort.h"$
+
+    decl $
+    uint64_t MAX_CYCLES;
+    $
+
+    init $
+    P.EXECUTION_DELAY    = envInt   ("EXECUTION_DELAY", 1);
+    P.P_LOAD             = envDouble("P_LOAD", 0.3);
+    P.P_STORE            = envDouble("P_STORE", 0.2);
+    P.TOTAL_INSTRUCTIONS = envInt   ("TOTAL_INSTRUCTIONS", 20);
+    P.CODE_SIZE          = envInt   ("CODE_SIZE", 256);
+    P.DATA_BASE          = envInt   ("DATA_BASE", 0x8000);
+    P.DATA_SPAN          = envInt   ("DATA_SPAN", 1024);
+    P.SEED               = envInt   ("SEED", 1);
+    C.ENABLED        = envInt("CACHE_ENABLED", 1);
+    C.HIT_DELAY      = envInt("CACHE_DELAY", 1);
+    C.WRITE_POLICY   = (envString("WRITE_POLICY", "WB") == "WT") ? WRITE_THROUGH : WRITE_BACK;
+    C.WRITE_ALLOCATE = envInt("WRITE_ALLOCATE", 1);
+    C.REPLACEMENT    = (envString("REPLACEMENT", "LRU") == "RANDOM") ? REPL_RANDOM : REPL_LRU;
+    C.SEED           = envInt("SEED", 1);
+    M.DELAY    = envInt("MEMORY_DELAY", 10);
+    MAX_CYCLES = envInt("MAX_CYCLES", 1000000);
+
+    bool log_all = envInt("LOG", 1);
+    if (!log_all || !envInt("LOG_P", 1)) P.log.turnOFF();
+    if (!log_all || !envInt("LOG_C", 1)) C.log.turnOFF();
+    if (!log_all || !envInt("LOG_M", 1)) M.log.turnOFF();
+    if (!log_all)                        log.turnOFF();
+    $
+
+    behavior
+        wait until ($P.finished || current_time.cycle() >= MAX_CYCLES$);
+
+        $
+        if (!P.finished) P.finish_cycle = current_time.cycle();
+        std::cout << "\n\n======================== SIMULATION REPORT ========================";
+        if (P.finished)
+            std::cout << "\n  stop reason            : program finished"
+                      << "\n  TOTAL EXECUTION TIME   : " << P.finish_cycle << " cycles";
+        else
+            std::cout << "\n  stop reason            : MAX_CYCLES (" << MAX_CYCLES << ") reached";
+        std::cout << "\n  parameters             : EXECUTION_DELAY=" << P.EXECUTION_DELAY
+                  << " CACHE_DELAY=" << C.HIT_DELAY << " MEMORY_DELAY=" << M.DELAY
+                  << " P_LOAD=" << P.P_LOAD << " P_STORE=" << P.P_STORE;
+        P.printStats();
+        C.printStats();
+        M.printStats();
+        std::cout << "\nRESULT cycles=" << P.finish_cycle
+                  << " instructions=" << P.instructions_done
+                  << " hits=" << C.n_hits << " misses=" << C.n_misses
+                  << " writebacks=" << C.n_writebacks << " mem_writes=" << C.n_mem_writes
+                  << " mem_accesses=" << (M.n_reads + M.n_writes)
+                  << " mismatches=" << P.n_data_mismatch << "\n";
+        $;
+        stop simulation;
+    end behavior
+end module

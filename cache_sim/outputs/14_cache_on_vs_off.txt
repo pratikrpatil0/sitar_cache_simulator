@@ -1,0 +1,2 @@
+cache OFF: RESULT cycles=440462 instructions=20000 hits=0 misses=0 writebacks=0 mem_writes=0 mem_accesses=30033 mismatches=0
+cache ON : RESULT cycles=162083 instructions=20000 hits=26993 misses=3040 writebacks=1292 mem_writes=0 mem_accesses=4332 mismatches=0

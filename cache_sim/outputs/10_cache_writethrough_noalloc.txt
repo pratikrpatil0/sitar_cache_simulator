@@ -1,0 +1,182 @@
+
+
+
+Model size (size of TOP in Bytes):17816
+Running simulation...
+Maximum simulation time = 100000000 cycles
+
+
+(0,0)TOP.P      :start: EXECUTION_DELAY=1 P_LOAD=0.5 P_STORE=0.8 TOTAL_INSTRUCTIONS=10
+(0,0)TOP.P      :instr    0 | send    IFETCH addr=0x00000000 size= 4
+(1,0)TOP.C      :got  IFETCH addr=0x00000000 size= 4  [set=0 tag=0x0 off=0]  -> MISS, use way 0
+(2,0)TOP.M      :got  LOAD   addr=0x00000000 size=32  -> data=[00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f ...]
+(12,1)TOP.M     :send response OK
+(13,0)TOP.C     :block 0x00000000 installed in set 0 way 0: [00 01 02 03 04 05 06 07 ...]
+(14,1)TOP.C     :send response OK data=[00 01 02 03]
+(15,0)TOP.P     :instr    0 | receive IFETCH addr=0x00000000 data=[00 01 02 03]  (latency 15 cycles)
+(16,0)TOP.P     :instr    1 | send    IFETCH addr=0x00000004 size= 4
+(17,0)TOP.C     :got  IFETCH addr=0x00000004 size= 4  [set=0 tag=0x0 off=4]  -> HIT (way 0)
+(18,1)TOP.C     :send response OK data=[04 05 06 07]
+(19,0)TOP.P     :instr    1 | receive IFETCH addr=0x00000004 data=[04 05 06 07]  (latency 3 cycles)
+(20,0)TOP.P     :instr    1 | send    LOAD   addr=0x00008b2c size= 4
+(21,0)TOP.C     :got  LOAD   addr=0x00008b2c size= 4  [set=9 tag=0x45 off=12]  -> MISS, use way 0
+(22,0)TOP.M     :got  LOAD   addr=0x00008b20 size=32  -> data=[20 21 22 23 24 25 26 27 28 29 2a 2b 2c 2d 2e 2f ...]
+(32,1)TOP.M     :send response OK
+(33,0)TOP.C     :block 0x00008b20 installed in set 9 way 0: [20 21 22 23 24 25 26 27 ...]
+(34,1)TOP.C     :send response OK data=[2c 2d 2e 2f]
+(35,0)TOP.P     :instr    1 | receive LOAD   addr=0x00008b2c data=[2c 2d 2e 2f]  (latency 15 cycles)
+(35,0)TOP.P     :instr    1 | send    STORE  addr=0x00008f00 size= 4 data=[17 a3 80 90]
+(36,0)TOP.C     :got  STORE  addr=0x00008f00 size= 4 data=[17 a3 80 90]  [set=8 tag=0x47 off=0]  -> MISS, no-write-allocate: store goes directly to memory
+(37,0)TOP.M     :got  STORE  addr=0x00008f00 size= 4 data=[17 a3 80 90]
+(47,1)TOP.M     :send response OK
+(48,0)TOP.C     :store 0x00008f00 written to memory (write-around)
+(49,1)TOP.C     :send response OK
+(50,0)TOP.P     :instr    1 | done    STORE  addr=0x00008f00  (latency 15 cycles)
+(50,0)TOP.P     :instr    2 | send    IFETCH addr=0x00000008 size= 4
+(51,0)TOP.C     :got  IFETCH addr=0x00000008 size= 4  [set=0 tag=0x0 off=8]  -> HIT (way 0)
+(52,1)TOP.C     :send response OK data=[08 09 0a 0b]
+(53,0)TOP.P     :instr    2 | receive IFETCH addr=0x00000008 data=[08 09 0a 0b]  (latency 3 cycles)
+(54,0)TOP.P     :instr    2 | send    LOAD   addr=0x0000891c size= 4
+(55,0)TOP.C     :got  LOAD   addr=0x0000891c size= 4  [set=8 tag=0x44 off=28]  -> MISS, use way 0
+(56,0)TOP.M     :got  LOAD   addr=0x00008900 size=32  -> data=[00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f ...]
+(66,1)TOP.M     :send response OK
+(67,0)TOP.C     :block 0x00008900 installed in set 8 way 0: [00 01 02 03 04 05 06 07 ...]
+(68,1)TOP.C     :send response OK data=[1c 1d 1e 1f]
+(69,0)TOP.P     :instr    2 | receive LOAD   addr=0x0000891c data=[1c 1d 1e 1f]  (latency 15 cycles)
+(69,0)TOP.P     :instr    2 | send    STORE  addr=0x00008618 size= 4 data=[ef 7f 7d 19]
+(70,0)TOP.C     :got  STORE  addr=0x00008618 size= 4 data=[ef 7f 7d 19]  [set=0 tag=0x43 off=24]  -> MISS, no-write-allocate: store goes directly to memory
+(71,0)TOP.M     :got  STORE  addr=0x00008618 size= 4 data=[ef 7f 7d 19]
+(81,1)TOP.M     :send response OK
+(82,0)TOP.C     :store 0x00008618 written to memory (write-around)
+(83,1)TOP.C     :send response OK
+(84,0)TOP.P     :instr    2 | done    STORE  addr=0x00008618  (latency 15 cycles)
+(84,0)TOP.P     :instr    3 | send    IFETCH addr=0x0000000c size= 4
+(85,0)TOP.C     :got  IFETCH addr=0x0000000c size= 4  [set=0 tag=0x0 off=12]  -> HIT (way 0)
+(86,1)TOP.C     :send response OK data=[0c 0d 0e 0f]
+(87,0)TOP.P     :instr    3 | receive IFETCH addr=0x0000000c data=[0c 0d 0e 0f]  (latency 3 cycles)
+(88,0)TOP.P     :instr    3 | send    STORE  addr=0x00008e48 size= 4 data=[86 48 c9 d4]
+(89,0)TOP.C     :got  STORE  addr=0x00008e48 size= 4 data=[86 48 c9 d4]  [set=2 tag=0x47 off=8]  -> MISS, no-write-allocate: store goes directly to memory
+(90,0)TOP.M     :got  STORE  addr=0x00008e48 size= 4 data=[86 48 c9 d4]
+(100,1)TOP.M    :send response OK
+(101,0)TOP.C    :store 0x00008e48 written to memory (write-around)
+(102,1)TOP.C    :send response OK
+(103,0)TOP.P    :instr    3 | done    STORE  addr=0x00008e48  (latency 15 cycles)
+(103,0)TOP.P    :instr    4 | send    IFETCH addr=0x00000010 size= 4
+(104,0)TOP.C    :got  IFETCH addr=0x00000010 size= 4  [set=0 tag=0x0 off=16]  -> HIT (way 0)
+(105,1)TOP.C    :send response OK data=[10 11 12 13]
+(106,0)TOP.P    :instr    4 | receive IFETCH addr=0x00000010 data=[10 11 12 13]  (latency 3 cycles)
+(107,0)TOP.P    :instr    4 | send    LOAD   addr=0x000087a8 size= 4
+(108,0)TOP.C    :got  LOAD   addr=0x000087a8 size= 4  [set=13 tag=0x43 off=8]  -> MISS, use way 0
+(109,0)TOP.M    :got  LOAD   addr=0x000087a0 size=32  -> data=[a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab ac ad ae af ...]
+(119,1)TOP.M    :send response OK
+(120,0)TOP.C    :block 0x000087a0 installed in set 13 way 0: [a0 a1 a2 a3 a4 a5 a6 a7 ...]
+(121,1)TOP.C    :send response OK data=[a8 a9 aa ab]
+(122,0)TOP.P    :instr    4 | receive LOAD   addr=0x000087a8 data=[a8 a9 aa ab]  (latency 15 cycles)
+(122,0)TOP.P    :instr    4 | send    STORE  addr=0x00008638 size= 4 data=[ab a3 c2 32]
+(123,0)TOP.C    :got  STORE  addr=0x00008638 size= 4 data=[ab a3 c2 32]  [set=1 tag=0x43 off=24]  -> MISS, no-write-allocate: store goes directly to memory
+(124,0)TOP.M    :got  STORE  addr=0x00008638 size= 4 data=[ab a3 c2 32]
+(134,1)TOP.M    :send response OK
+(135,0)TOP.C    :store 0x00008638 written to memory (write-around)
+(136,1)TOP.C    :send response OK
+(137,0)TOP.P    :instr    4 | done    STORE  addr=0x00008638  (latency 15 cycles)
+(137,0)TOP.P    :instr    5 | send    IFETCH addr=0x00000014 size= 4
+(138,0)TOP.C    :got  IFETCH addr=0x00000014 size= 4  [set=0 tag=0x0 off=20]  -> HIT (way 0)
+(139,1)TOP.C    :send response OK data=[14 15 16 17]
+(140,0)TOP.P    :instr    5 | receive IFETCH addr=0x00000014 data=[14 15 16 17]  (latency 3 cycles)
+(141,0)TOP.P    :instr    5 | send    LOAD   addr=0x00008f5c size= 4
+(142,0)TOP.C    :got  LOAD   addr=0x00008f5c size= 4  [set=10 tag=0x47 off=28]  -> MISS, use way 0
+(143,0)TOP.M    :got  LOAD   addr=0x00008f40 size=32  -> data=[40 41 42 43 44 45 46 47 48 49 4a 4b 4c 4d 4e 4f ...]
+(153,1)TOP.M    :send response OK
+(154,0)TOP.C    :block 0x00008f40 installed in set 10 way 0: [40 41 42 43 44 45 46 47 ...]
+(155,1)TOP.C    :send response OK data=[5c 5d 5e 5f]
+(156,0)TOP.P    :instr    5 | receive LOAD   addr=0x00008f5c data=[5c 5d 5e 5f]  (latency 15 cycles)
+(156,0)TOP.P    :instr    5 | send    STORE  addr=0x000087dc size= 4 data=[f0 6a ad de]
+(157,0)TOP.C    :got  STORE  addr=0x000087dc size= 4 data=[f0 6a ad de]  [set=14 tag=0x43 off=28]  -> MISS, no-write-allocate: store goes directly to memory
+(158,0)TOP.M    :got  STORE  addr=0x000087dc size= 4 data=[f0 6a ad de]
+(168,1)TOP.M    :send response OK
+(169,0)TOP.C    :store 0x000087dc written to memory (write-around)
+(170,1)TOP.C    :send response OK
+(171,0)TOP.P    :instr    5 | done    STORE  addr=0x000087dc  (latency 15 cycles)
+(171,0)TOP.P    :instr    6 | send    IFETCH addr=0x00000018 size= 4
+(172,0)TOP.C    :got  IFETCH addr=0x00000018 size= 4  [set=0 tag=0x0 off=24]  -> HIT (way 0)
+(173,1)TOP.C    :send response OK data=[18 19 1a 1b]
+(174,0)TOP.P    :instr    6 | receive IFETCH addr=0x00000018 data=[18 19 1a 1b]  (latency 3 cycles)
+(175,0)TOP.P    :instr    6 | send    STORE  addr=0x00008624 size= 4 data=[cd 81 84 07]
+(176,0)TOP.C    :got  STORE  addr=0x00008624 size= 4 data=[cd 81 84 07]  [set=1 tag=0x43 off=4]  -> MISS, no-write-allocate: store goes directly to memory
+(177,0)TOP.M    :got  STORE  addr=0x00008624 size= 4 data=[cd 81 84 07]
+(187,1)TOP.M    :send response OK
+(188,0)TOP.C    :store 0x00008624 written to memory (write-around)
+(189,1)TOP.C    :send response OK
+(190,0)TOP.P    :instr    6 | done    STORE  addr=0x00008624  (latency 15 cycles)
+(190,0)TOP.P    :instr    7 | send    IFETCH addr=0x0000001c size= 4
+(191,0)TOP.C    :got  IFETCH addr=0x0000001c size= 4  [set=0 tag=0x0 off=28]  -> HIT (way 0)
+(192,1)TOP.C    :send response OK data=[1c 1d 1e 1f]
+(193,0)TOP.P    :instr    7 | receive IFETCH addr=0x0000001c data=[1c 1d 1e 1f]  (latency 3 cycles)
+(194,0)TOP.P    :instr    7 | send    LOAD   addr=0x00008858 size= 4
+(195,0)TOP.C    :got  LOAD   addr=0x00008858 size= 4  [set=2 tag=0x44 off=24]  -> MISS, use way 0
+(196,0)TOP.M    :got  LOAD   addr=0x00008840 size=32  -> data=[40 41 42 43 44 45 46 47 48 49 4a 4b 4c 4d 4e 4f ...]
+(206,1)TOP.M    :send response OK
+(207,0)TOP.C    :block 0x00008840 installed in set 2 way 0: [40 41 42 43 44 45 46 47 ...]
+(208,1)TOP.C    :send response OK data=[58 59 5a 5b]
+(209,0)TOP.P    :instr    7 | receive LOAD   addr=0x00008858 data=[58 59 5a 5b]  (latency 15 cycles)
+(209,0)TOP.P    :instr    8 | send    IFETCH addr=0x00000020 size= 4
+(210,0)TOP.C    :got  IFETCH addr=0x00000020 size= 4  [set=1 tag=0x0 off=0]  -> MISS, use way 0
+(211,0)TOP.M    :got  LOAD   addr=0x00000020 size=32  -> data=[20 21 22 23 24 25 26 27 28 29 2a 2b 2c 2d 2e 2f ...]
+(221,1)TOP.M    :send response OK
+(222,0)TOP.C    :block 0x00000020 installed in set 1 way 0: [20 21 22 23 24 25 26 27 ...]
+(223,1)TOP.C    :send response OK data=[20 21 22 23]
+(224,0)TOP.P    :instr    8 | receive IFETCH addr=0x00000020 data=[20 21 22 23]  (latency 15 cycles)
+(225,0)TOP.P    :instr    8 | send    STORE  addr=0x00008b60 size= 4 data=[09 ff 7e 8d]
+(226,0)TOP.C    :got  STORE  addr=0x00008b60 size= 4 data=[09 ff 7e 8d]  [set=11 tag=0x45 off=0]  -> MISS, no-write-allocate: store goes directly to memory
+(227,0)TOP.M    :got  STORE  addr=0x00008b60 size= 4 data=[09 ff 7e 8d]
+(237,1)TOP.M    :send response OK
+(238,0)TOP.C    :store 0x00008b60 written to memory (write-around)
+(239,1)TOP.C    :send response OK
+(240,0)TOP.P    :instr    8 | done    STORE  addr=0x00008b60  (latency 15 cycles)
+(240,0)TOP.P    :instr    9 | send    IFETCH addr=0x00000024 size= 4
+(241,0)TOP.C    :got  IFETCH addr=0x00000024 size= 4  [set=1 tag=0x0 off=4]  -> HIT (way 0)
+(242,1)TOP.C    :send response OK data=[24 25 26 27]
+(243,0)TOP.P    :instr    9 | receive IFETCH addr=0x00000024 data=[24 25 26 27]  (latency 3 cycles)
+(244,0)TOP.P    :instr    9 | send    LOAD   addr=0x00008fa8 size= 4
+(245,0)TOP.C    :got  LOAD   addr=0x00008fa8 size= 4  [set=13 tag=0x47 off=8]  -> MISS, use way 1
+(246,0)TOP.M    :got  LOAD   addr=0x00008fa0 size=32  -> data=[a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab ac ad ae af ...]
+(256,1)TOP.M    :send response OK
+(257,0)TOP.C    :block 0x00008fa0 installed in set 13 way 1: [a0 a1 a2 a3 a4 a5 a6 a7 ...]
+(258,1)TOP.C    :send response OK data=[a8 a9 aa ab]
+(259,0)TOP.P    :instr    9 | receive LOAD   addr=0x00008fa8 data=[a8 a9 aa ab]  (latency 15 cycles)
+(259,0)TOP.P    :instr    9 | send    STORE  addr=0x00008878 size= 4 data=[97 d3 24 47]
+(260,0)TOP.C    :got  STORE  addr=0x00008878 size= 4 data=[97 d3 24 47]  [set=3 tag=0x44 off=24]  -> MISS, no-write-allocate: store goes directly to memory
+(261,0)TOP.M    :got  STORE  addr=0x00008878 size= 4 data=[97 d3 24 47]
+(271,1)TOP.M    :send response OK
+(272,0)TOP.C    :store 0x00008878 written to memory (write-around)
+(273,1)TOP.C    :send response OK
+(274,0)TOP.P    :instr    9 | done    STORE  addr=0x00008878  (latency 15 cycles)
+(274,0)TOP.P    :all 10 instructions completed
+
+======================== SIMULATION REPORT ========================
+  stop reason            : program finished
+  TOTAL EXECUTION TIME   : 274 cycles
+  parameters             : EXECUTION_DELAY=1 CACHE_DELAY=1 MEMORY_DELAY=10 P_LOAD=0.5 P_STORE=0.8
+  Processor:
+    instructions completed : 10
+    IFETCH / LOAD / STORE  : 10 / 6 / 8
+    errors from memory     : 0
+    data mismatches        : 0   (all loads returned correct data)
+    cycles waiting for mem : 264
+    avg memory latency     : 11 cycles
+    CPI (cycles/instr)     : 27.4
+  Cache (16 sets x 2 ways x 32 B = 1024 B, write-through, no-write-allocate, LRU, HIT_DELAY=1):
+    requests               : 24
+    hits / misses          : 8 / 16   (hit rate 33.33 %)
+    read  hits / misses    : 8 / 8
+    write hits / misses    : 0 / 8
+    block fetches (fills)  : 8
+    write-backs (dirty)    : 0
+    stores sent to memory  : 8   (write-through / write-around)
+    dirty lines at end     : 0
+    errors                 : 0
+  Memory (SIZE=65536 bytes, DELAY=10):
+    reads / writes / errors : 8 / 8 / 0
+RESULT cycles=274 instructions=10 hits=8 misses=16 writebacks=0 mem_writes=8 mem_accesses=16 mismatches=0
+
+Simulation stopped at time (274,1)

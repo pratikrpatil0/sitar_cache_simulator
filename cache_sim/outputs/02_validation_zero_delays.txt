@@ -1,0 +1,108 @@
+
+
+
+Model size (size of TOP in Bytes):17816
+Running simulation...
+Maximum simulation time = 100000000 cycles
+
+
+(0,0)TOP.P      :start: EXECUTION_DELAY=0 P_LOAD=0 P_STORE=0 TOTAL_INSTRUCTIONS=16
+(0,0)TOP.P      :instr    0 | send    IFETCH addr=0x00000000 size= 4
+(1,0)TOP.C      :got  IFETCH addr=0x00000000 size= 4  [set=0 tag=0x0 off=0]  -> MISS, use way 0
+(2,0)TOP.M      :got  LOAD   addr=0x00000000 size=32  -> data=[00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f ...]
+(2,1)TOP.M      :send response OK
+(3,0)TOP.C      :block 0x00000000 installed in set 0 way 0: [00 01 02 03 04 05 06 07 ...]
+(3,1)TOP.C      :send response OK data=[00 01 02 03]
+(4,0)TOP.P      :instr    0 | receive IFETCH addr=0x00000000 data=[00 01 02 03]  (latency 4 cycles)
+(4,0)TOP.P      :instr    1 | send    IFETCH addr=0x00000004 size= 4
+(5,0)TOP.C      :got  IFETCH addr=0x00000004 size= 4  [set=0 tag=0x0 off=4]  -> HIT (way 0)
+(5,1)TOP.C      :send response OK data=[04 05 06 07]
+(6,0)TOP.P      :instr    1 | receive IFETCH addr=0x00000004 data=[04 05 06 07]  (latency 2 cycles)
+(6,0)TOP.P      :instr    2 | send    IFETCH addr=0x00000008 size= 4
+(7,0)TOP.C      :got  IFETCH addr=0x00000008 size= 4  [set=0 tag=0x0 off=8]  -> HIT (way 0)
+(7,1)TOP.C      :send response OK data=[08 09 0a 0b]
+(8,0)TOP.P      :instr    2 | receive IFETCH addr=0x00000008 data=[08 09 0a 0b]  (latency 2 cycles)
+(8,0)TOP.P      :instr    3 | send    IFETCH addr=0x0000000c size= 4
+(9,0)TOP.C      :got  IFETCH addr=0x0000000c size= 4  [set=0 tag=0x0 off=12]  -> HIT (way 0)
+(9,1)TOP.C      :send response OK data=[0c 0d 0e 0f]
+(10,0)TOP.P     :instr    3 | receive IFETCH addr=0x0000000c data=[0c 0d 0e 0f]  (latency 2 cycles)
+(10,0)TOP.P     :instr    4 | send    IFETCH addr=0x00000010 size= 4
+(11,0)TOP.C     :got  IFETCH addr=0x00000010 size= 4  [set=0 tag=0x0 off=16]  -> HIT (way 0)
+(11,1)TOP.C     :send response OK data=[10 11 12 13]
+(12,0)TOP.P     :instr    4 | receive IFETCH addr=0x00000010 data=[10 11 12 13]  (latency 2 cycles)
+(12,0)TOP.P     :instr    5 | send    IFETCH addr=0x00000014 size= 4
+(13,0)TOP.C     :got  IFETCH addr=0x00000014 size= 4  [set=0 tag=0x0 off=20]  -> HIT (way 0)
+(13,1)TOP.C     :send response OK data=[14 15 16 17]
+(14,0)TOP.P     :instr    5 | receive IFETCH addr=0x00000014 data=[14 15 16 17]  (latency 2 cycles)
+(14,0)TOP.P     :instr    6 | send    IFETCH addr=0x00000018 size= 4
+(15,0)TOP.C     :got  IFETCH addr=0x00000018 size= 4  [set=0 tag=0x0 off=24]  -> HIT (way 0)
+(15,1)TOP.C     :send response OK data=[18 19 1a 1b]
+(16,0)TOP.P     :instr    6 | receive IFETCH addr=0x00000018 data=[18 19 1a 1b]  (latency 2 cycles)
+(16,0)TOP.P     :instr    7 | send    IFETCH addr=0x0000001c size= 4
+(17,0)TOP.C     :got  IFETCH addr=0x0000001c size= 4  [set=0 tag=0x0 off=28]  -> HIT (way 0)
+(17,1)TOP.C     :send response OK data=[1c 1d 1e 1f]
+(18,0)TOP.P     :instr    7 | receive IFETCH addr=0x0000001c data=[1c 1d 1e 1f]  (latency 2 cycles)
+(18,0)TOP.P     :instr    8 | send    IFETCH addr=0x00000020 size= 4
+(19,0)TOP.C     :got  IFETCH addr=0x00000020 size= 4  [set=1 tag=0x0 off=0]  -> MISS, use way 0
+(20,0)TOP.M     :got  LOAD   addr=0x00000020 size=32  -> data=[20 21 22 23 24 25 26 27 28 29 2a 2b 2c 2d 2e 2f ...]
+(20,1)TOP.M     :send response OK
+(21,0)TOP.C     :block 0x00000020 installed in set 1 way 0: [20 21 22 23 24 25 26 27 ...]
+(21,1)TOP.C     :send response OK data=[20 21 22 23]
+(22,0)TOP.P     :instr    8 | receive IFETCH addr=0x00000020 data=[20 21 22 23]  (latency 4 cycles)
+(22,0)TOP.P     :instr    9 | send    IFETCH addr=0x00000024 size= 4
+(23,0)TOP.C     :got  IFETCH addr=0x00000024 size= 4  [set=1 tag=0x0 off=4]  -> HIT (way 0)
+(23,1)TOP.C     :send response OK data=[24 25 26 27]
+(24,0)TOP.P     :instr    9 | receive IFETCH addr=0x00000024 data=[24 25 26 27]  (latency 2 cycles)
+(24,0)TOP.P     :instr   10 | send    IFETCH addr=0x00000028 size= 4
+(25,0)TOP.C     :got  IFETCH addr=0x00000028 size= 4  [set=1 tag=0x0 off=8]  -> HIT (way 0)
+(25,1)TOP.C     :send response OK data=[28 29 2a 2b]
+(26,0)TOP.P     :instr   10 | receive IFETCH addr=0x00000028 data=[28 29 2a 2b]  (latency 2 cycles)
+(26,0)TOP.P     :instr   11 | send    IFETCH addr=0x0000002c size= 4
+(27,0)TOP.C     :got  IFETCH addr=0x0000002c size= 4  [set=1 tag=0x0 off=12]  -> HIT (way 0)
+(27,1)TOP.C     :send response OK data=[2c 2d 2e 2f]
+(28,0)TOP.P     :instr   11 | receive IFETCH addr=0x0000002c data=[2c 2d 2e 2f]  (latency 2 cycles)
+(28,0)TOP.P     :instr   12 | send    IFETCH addr=0x00000030 size= 4
+(29,0)TOP.C     :got  IFETCH addr=0x00000030 size= 4  [set=1 tag=0x0 off=16]  -> HIT (way 0)
+(29,1)TOP.C     :send response OK data=[30 31 32 33]
+(30,0)TOP.P     :instr   12 | receive IFETCH addr=0x00000030 data=[30 31 32 33]  (latency 2 cycles)
+(30,0)TOP.P     :instr   13 | send    IFETCH addr=0x00000034 size= 4
+(31,0)TOP.C     :got  IFETCH addr=0x00000034 size= 4  [set=1 tag=0x0 off=20]  -> HIT (way 0)
+(31,1)TOP.C     :send response OK data=[34 35 36 37]
+(32,0)TOP.P     :instr   13 | receive IFETCH addr=0x00000034 data=[34 35 36 37]  (latency 2 cycles)
+(32,0)TOP.P     :instr   14 | send    IFETCH addr=0x00000038 size= 4
+(33,0)TOP.C     :got  IFETCH addr=0x00000038 size= 4  [set=1 tag=0x0 off=24]  -> HIT (way 0)
+(33,1)TOP.C     :send response OK data=[38 39 3a 3b]
+(34,0)TOP.P     :instr   14 | receive IFETCH addr=0x00000038 data=[38 39 3a 3b]  (latency 2 cycles)
+(34,0)TOP.P     :instr   15 | send    IFETCH addr=0x0000003c size= 4
+(35,0)TOP.C     :got  IFETCH addr=0x0000003c size= 4  [set=1 tag=0x0 off=28]  -> HIT (way 0)
+(35,1)TOP.C     :send response OK data=[3c 3d 3e 3f]
+(36,0)TOP.P     :instr   15 | receive IFETCH addr=0x0000003c data=[3c 3d 3e 3f]  (latency 2 cycles)
+(36,0)TOP.P     :all 16 instructions completed
+
+======================== SIMULATION REPORT ========================
+  stop reason            : program finished
+  TOTAL EXECUTION TIME   : 36 cycles
+  parameters             : EXECUTION_DELAY=0 CACHE_DELAY=0 MEMORY_DELAY=0 P_LOAD=0 P_STORE=0
+  Processor:
+    instructions completed : 16
+    IFETCH / LOAD / STORE  : 16 / 0 / 0
+    errors from memory     : 0
+    data mismatches        : 0   (all loads returned correct data)
+    cycles waiting for mem : 36
+    avg memory latency     : 2.25 cycles
+    CPI (cycles/instr)     : 2.25
+  Cache (16 sets x 2 ways x 32 B = 1024 B, write-back, write-allocate, LRU, HIT_DELAY=0):
+    requests               : 16
+    hits / misses          : 14 / 2   (hit rate 87.50 %)
+    read  hits / misses    : 14 / 2
+    write hits / misses    : 0 / 0
+    block fetches (fills)  : 2
+    write-backs (dirty)    : 0
+    stores sent to memory  : 0   (write-through / write-around)
+    dirty lines at end     : 0
+    errors                 : 0
+  Memory (SIZE=65536 bytes, DELAY=0):
+    reads / writes / errors : 2 / 0 / 0
+RESULT cycles=36 instructions=16 hits=14 misses=2 writebacks=0 mem_writes=0 mem_accesses=2 mismatches=0
+
+Simulation stopped at time (36,1)
