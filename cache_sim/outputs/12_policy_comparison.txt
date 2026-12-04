@@ -1,9 +1,0 @@
-REPL    WP  ALLOC  | RESULT
-LRU     WB  1      | RESULT cycles=412613 instructions=20000 hits=19770 misses=16205 writebacks=7519 mem_writes=0 mem_accesses=23724 mismatches=0
-LRU     WB  0      | RESULT cycles=321797 instructions=20000 hits=20574 misses=15401 writebacks=755 mem_writes=7140 mem_accesses=16156 mismatches=0
-LRU     WT  1      | RESULT cycles=418061 instructions=20000 hits=19770 misses=16205 writebacks=0 mem_writes=7973 mem_accesses=24178 mismatches=0
-LRU     WT  0      | RESULT cycles=322733 instructions=20000 hits=20574 misses=15401 writebacks=0 mem_writes=7973 mem_accesses=16234 mismatches=0
-RANDOM  WB  1      | RESULT cycles=415277 instructions=20000 hits=19532 misses=16443 writebacks=7503 mem_writes=0 mem_accesses=23946 mismatches=0
-RANDOM  WB  0      | RESULT cycles=325721 instructions=20000 hits=20245 misses=15730 writebacks=753 mem_writes=7144 mem_accesses=16483 mismatches=0
-RANDOM  WT  1      | RESULT cycles=420917 instructions=20000 hits=19532 misses=16443 writebacks=0 mem_writes=7973 mem_accesses=24416 mismatches=0
-RANDOM  WT  0      | RESULT cycles=326633 instructions=20000 hits=20245 misses=15730 writebacks=0 mem_writes=7973 mem_accesses=16559 mismatches=0
