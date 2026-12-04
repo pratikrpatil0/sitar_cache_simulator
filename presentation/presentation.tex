@@ -1,0 +1,413 @@
+% ============================================================
+%  MS (Research) Progress Presentation -- Pratik Patil
+%  12 slides (title + 9 content + references + backup)
+%  Compile:  pdflatex presentation.tex   (run twice)
+%       or:  tectonic presentation.tex
+%       or:  upload to Overleaf and press Recompile
+% ============================================================
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}[circle]
+\setbeamercovered{invisible}
+\setbeamertemplate{blocks}[rounded][shadow=false]
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric}
+
+% status colours used in the plan slides
+\definecolor{done}{RGB}{200,235,200}
+\definecolor{doing}{RGB}{255,222,173}
+\definecolor{future}{RGB}{225,225,225}
+\definecolor{bad}{RGB}{200,30,30}
+
+\newcommand{\Done}{\colorbox{done}{\scriptsize Done}}
+\newcommand{\Next}{\colorbox{doing}{\scriptsize Next}}
+\newcommand{\Plan}{\colorbox{future}{\scriptsize Planned}}
+
+\title[Configurable Cache Coherence Simulator in SiTAR]{Towards a Configurable Cache Coherence Simulator\\for Multicore Memory Hierarchies using SiTAR}
+\subtitle{MS (Research) Progress Presentation}
+\author[Pratik Patil (26431103)]{Pratik Patil \\ {\small Roll No.\ 26431103}}
+\institute[IIT Goa]{Guide: Prof.\ Neha Karanjkar\\
+Department of Computer Science and Engineering, IIT Goa}
+\date{4 December 2026}
+
+\begin{document}
+
+% ------------------------------------------------------------ 1
+\begin{frame}
+  \titlepage
+  \vspace{-4mm}
+  \begin{center}
+  \scriptsize
+  Code: \url{https://github.com/pratikrpatil0/sitar_cache_simulator}\\
+  Code walkthrough: \url{http://127.0.0.1:5500/sitar_cache_simulator/cache_sim/cache_simulator_walkthrough.html}
+  \end{center}
+\end{frame}
+
+% ------------------------------------------------------------ 2
+\begin{frame}{Problem Statement}
+  \begin{block}{Question}
+    In a multicore chip every core keeps \emph{private copies} of memory in its own cache.
+    How do these copies stay \textbf{correct} when cores write, and what does each design
+    choice \textbf{cost}? We want to see this \emph{cycle by cycle}, for many configurations.
+  \end{block}
+  \vspace{2mm}
+  \centering
+  \begin{tikzpicture}[box/.style={draw,rounded corners,thick,align=left,font=\scriptsize,minimum height=2.5cm},>=Stealth]
+    \node[box,fill=blue!8,text width=4.1cm] (in) {\textbf{Configuration}\\[1mm]
+      $\bullet$ cores, cache levels\\
+      $\bullet$ geometry: sets $\times$ ways $\times$ block\\
+      $\bullet$ write \& replacement policy\\
+      $\bullet$ protocol: MSI / MESI, snoop / directory\\
+      $\bullet$ consistency model, workload};
+    \node[box,fill=orange!15,text width=3.6cm,right=8mm of in] (sim) {\textbf{SiTAR simulator}\\[1mm]
+      $\bullet$ modules = cores, caches,\\\ \ \,bus, memory\\
+      $\bullet$ nets = wires (1 cycle/hop)\\
+      $\bullet$ controllers = state machines};
+    \node[box,fill=green!10,text width=4.1cm,right=8mm of sim] (out) {\textbf{Outputs}\\[1mm]
+      $\bullet$ cycles, hit / miss rates\\
+      $\bullet$ bus / network traffic\\
+      $\bullet$ invalidations, write-backs\\
+      $\bullet$ correctness: invariant checks,\\\ \ \,self-checked load values};
+    \draw[->,very thick] (in) -- (sim);
+    \draw[->,very thick] (sim) -- (out);
+  \end{tikzpicture}
+  \vspace{1mm}
+
+  {\small Why simulation: real hardware hides its internal states; paper analysis misses
+  timing races. A cycle-based model is fully visible and easy to change.}
+\end{frame}
+
+% ------------------------------------------------------------ 3
+\begin{frame}[shrink=6]{Concrete Instance: where the problem appears}
+  \begin{columns}[T]
+    \begin{column}{0.44\textwidth}
+      \centering
+      \begin{tikzpicture}[c/.style={draw,thick,fill=blue!10,minimum width=1cm,minimum height=0.6cm,font=\scriptsize},
+                          l/.style={draw,thick,fill=orange!20,minimum width=1cm,minimum height=0.55cm,font=\scriptsize},>=Stealth]
+        \foreach \i in {0,1,2,3}{
+          \node[c] (c\i) at (1.35*\i,2.2) {Core\i};
+          \node[l] (l\i) at (1.35*\i,1.2) {L1$_\i$};
+          \draw[<->,thick] (c\i) -- (l\i);
+          \draw[<->,thick] (l\i) -- (1.35*\i,0.3);
+        }
+        \draw[line width=2pt,gray] (-0.6,0.3) -- (4.65,0.3) node[right,font=\scriptsize,black]{bus};
+        \node[draw,thick,fill=green!15,minimum width=3cm,font=\scriptsize] (l2) at (2.02,-0.5) {shared L2};
+        \node[draw,thick,fill=gray!20,minimum width=3cm,font=\scriptsize] (mem) at (2.02,-1.35) {main memory};
+        \draw[<->,thick] (2.02,0.3) -- (l2);
+        \draw[<->,thick] (l2) -- (mem);
+      \end{tikzpicture}
+
+      {\scriptsize 4 cores ($\times$2 threads), private L1s,\\ shared bus, shared L2, memory}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \begin{block}{The stale-copy problem (write-back L1s, \texttt{X}=0 in memory)}
+        \scriptsize
+        \begin{tabular}{@{}lll@{}}
+          \toprule
+          step & action & L1 contents \\ \midrule
+          1 & Core0 reads \texttt{X} & L1$_0$: \texttt{X}=0 \\
+          2 & Core1 reads \texttt{X} & L1$_1$: \texttt{X}=0 \\
+          3 & Core0 writes \texttt{X}=1 & L1$_0$: \texttt{X}=1 (only here) \\
+          4 & Core1 reads \texttt{X} & \textcolor{bad}{\textbf{hit, returns 0: stale}} \\ \bottomrule
+        \end{tabular}
+      \end{block}
+      \small
+      Questions the simulator must answer:
+      \begin{itemize}\footnotesize
+        \item Who must be told about the write in step 3, and \emph{when}?
+        \item Invalidate the other copy, or update it?
+        \item What does it cost in cycles and traffic as cores grow?
+      \end{itemize}
+      {\footnotesize The same model should generalise: more cores, more levels, other protocols.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------ 4
+\begin{frame}{Why it is significant}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}\small
+        \item \textbf{Memory wall.} Main memory is much slower than the processor,
+              so caches are essential.
+        \item So \textbf{copies are unavoidable}, and with copies plus writes, \textbf{every}
+              shared-memory multicore needs coherence (phones to servers).
+        \item \textbf{Protocols are subtle.} Real transactions are not atomic: requests race,
+              so controllers need \emph{transient states}. Such bugs are rare and timing
+              dependent, so they are hard to find on hardware.
+        \item The \textbf{block}, not the byte, is the unit of coherence:
+              two cores writing different words of one block still fight
+              (\emph{false sharing}): a performance issue, not a correctness one.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{What ``coherent'' means (two invariants)}
+        \small
+        \textbf{SWMR}: for each block, at any time there is either
+        \emph{one} core that may read and write it, or \emph{many} cores that may only read it.\\[2mm]
+        \textbf{Data-Value}: the value at the start of an epoch equals the value at the end of the
+        last read-write epoch.
+      \end{block}
+      \vspace{1mm}
+      {\footnotesize These two rules give a precise target that a simulator can
+      \emph{check every cycle}, instead of only hoping the program output looks right.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------ 5
+\begin{frame}{Aim, and the distinction I had to learn: coherence vs.\ consistency}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \begin{block}{Aim}
+        \small
+        Build a configurable, cycle-based SiTAR model of a multicore memory hierarchy to:
+        \begin{enumerate}\footnotesize
+          \item implement and compare protocols (MSI, MESI; snooping, directory)
+          \item \emph{check} correctness (SWMR and data-value invariants, self-checked loads)
+          \item measure cost (latency, traffic, invalidations)
+          \item study how coherence interacts with consistency models (SC, TSO)
+        \end{enumerate}
+      \end{block}
+      {\footnotesize Uses: a learning tool, design-space exploration, a base for later research.}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \small
+      \textbf{Coherence}: about \emph{one} location; makes caches invisible.\\
+      \textbf{Consistency}: about the order of loads and stores to \emph{all} locations;
+      defines which values a load is allowed to return.\\[1.5mm]
+      \begin{block}{Store-buffering example (x = y = 0)}
+        \footnotesize
+        \begin{tabular}{@{}ll@{}}
+          Core 1: \texttt{x = 1; r1 = y;} & Core 2: \texttt{y = 1; r2 = x;}
+        \end{tabular}\\[1mm]
+        \textbf{SC}: one global interleaving, each core in program order
+        $\Rightarrow$ \texttt{r1 = r2 = 0} is \emph{forbidden}.\\
+        \textbf{TSO} (x86): stores wait in a write buffer, so Store$\rightarrow$Load order is
+        relaxed $\Rightarrow$ \texttt{r1 = r2 = 0} is \emph{allowed}; a FENCE forbids it again.
+      \end{block}
+      {\footnotesize Caches can be perfectly coherent and the result can still surprise a
+      programmer, so the two must be studied together.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------ 6
+\begin{frame}{Approach: build understanding and the model in stages}
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[st/.style={draw,thick,rounded corners,align=left,text width=3.2cm,minimum height=1.9cm,font=\small},>=Stealth]
+    \node[st,fill=done]   (s0) at (0,0)    {\textbf{0. Foundations}\\ parallel computing, shared memory, OpenMP; locality, AMAT, 3C misses};
+    \node[st,fill=done]   (s1) at (4,0)    {\textbf{1. SiTAR}\\ modules, nets, two-phase cycle; study of the SPARC V8 model};
+    \node[st,fill=done]   (s2) at (8,0)    {\textbf{2. Theory}\\ Primer Ch.\ 1--6: SWMR, MSI/MESI, snooping vs directory, SC, TSO};
+    \node[st,fill=done]   (s3) at (12,0)   {\textbf{3. Prototype}\\ 1 core + 1 configurable cache + memory};
+    \node[st,fill=doing]  (s4) at (12,-2.6){\textbf{4. Multicore}\\ N cores, private L1s, snooping bus, MSI};
+    \node[st,fill=future] (s5) at (8,-2.6) {\textbf{5. Extensions}\\ MESI, transient states, shared L2, directory};
+    \node[st,fill=future] (s6) at (4,-2.6) {\textbf{6. Consistency}\\ write buffer (TSO), litmus tests, experiments};
+    \draw[->,very thick] (s0) -- (s1);
+    \draw[->,very thick] (s1) -- (s2);
+    \draw[->,very thick] (s2) -- (s3);
+    \draw[->,very thick] (s3) -- (s4);
+    \draw[->,very thick] (s4) -- (s5);
+    \draw[->,very thick] (s5) -- (s6);
+    \node[font=\small,align=left,anchor=west] at (-1.6,-2.6) {\colorbox{done}{completed}\\[1mm]\colorbox{doing}{next (started)}\\[1mm]\colorbox{future}{future}};
+  \end{tikzpicture}}
+
+  \vspace{3mm}
+  {\small Idea: first learn each concept on paper, then make it \emph{visible} in a small model,
+  then grow the model one feature at a time, building each step on a simpler one that
+  already works.}
+\end{frame}
+
+% ------------------------------------------------------------ 7
+\begin{frame}{Subtasks: completed and future}
+  \centering
+  \footnotesize
+  \begin{tabular}{@{}p{6.0cm}cp{6.2cm}@{}}
+    \toprule
+    Subtask & Status & Evidence / output \\ \midrule
+    LLNL parallel computing tutorial & \Done & notes: shared memory, OpenMP, threads \\
+    SiTAR framework study & \Done & translate / compile flow, two-phase semantics \\
+    SPARC V8 SiTAR model study & \Done & write-through L1, write-invalidate, SC \\
+    Primer on coherence \& consistency, Ch.\ 1--6 & \Done & research notes: SWMR, MSI/MESI, SC/TSO \\
+    Course assignment: core--memory model & \Done & working SiTAR model \\
+    Single configurable cache (prototype) & \Done & SiTAR model, write / replacement policies set at run time \\
+    Public repository + code walkthrough page & \Done & GitHub repo, step-by-step walkthrough \\ \midrule
+    N cores + private L1s + snooping bus + MSI & \Next & stable states first, atomic bus \\
+    Invariant checker (SWMR, data-value) & \Plan & assertion every cycle \\
+    MESI, transient states, shared L2, directory & \Plan & protocol comparison \\
+    Write buffer (TSO) + litmus tests & \Plan & SB / MP tests, effect of FENCE \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% ------------------------------------------------------------ 8
+\begin{frame}{Organising what I learned: the coherence design space}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \centering
+      \textbf{\small MSI: one block, one cache controller}\\[1mm]
+      \begin{tikzpicture}[st/.style={circle,draw,thick,minimum size=9mm,font=\bfseries},
+                          lab/.style={font=\tiny,align=center},>=Stealth,thick]
+        \node[st,fill=red!15]   (I) at (0,0)   {I};
+        \node[st,fill=blue!15]  (S) at (2.8,0) {S};
+        \node[st,fill=green!25] (M) at (5.6,0) {M};
+        \draw[->] (I) to[bend left=20] node[lab,above]{Load / GetS} (S);
+        \draw[->] (S) to[bend left=20] node[lab,above]{Store / GetM} (M);
+        \draw[->] (I) to[bend left=50] node[lab,above]{Store / GetM} (M);
+        \draw[->] (S) to[bend left=20] node[lab,below]{other GetM;\\ evict (PutS)} (I);
+        \draw[->] (M) to[bend left=20] node[lab,below]{other GetS /\\ send data} (S);
+        \draw[->] (M) to[bend left=50] node[lab,below]{other GetM / send data;\ evict (PutM)} (I);
+      \end{tikzpicture}\\[1mm]
+      {\scriptsize Edge = event / action. Hits stay in place: Load in S or M, Store in M.
+      M = only valid copy (\emph{owner}), S = read-only, I = no copy.}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \scriptsize
+      \begin{tabular}{@{}p{2.0cm}p{4.7cm}@{}}
+        \toprule
+        Design question & Options and what I understood \\ \midrule
+        Who tracks the copies? & \textbf{Snooping}: broadcast on an ordered bus, simple, does not scale.
+                                 \textbf{Directory}: home node keeps a sharer list, point-to-point, scales. \\
+        What does a write do? & \textbf{Invalidate} other copies (common) or \textbf{update} them (more traffic). \\
+        Which states? & MSI $\rightarrow$ \textbf{MESI}: E = only clean copy, so a later store needs no
+                        bus transaction (one GetS instead of GetS + GetM). \\
+        Races? & Transactions are not atomic $\Rightarrow$ \textbf{transient states}, e.g.\ IS$^D$:
+                 GetS sent, waiting for data. \\
+        How to build it? & Controller = table: (state, event) $\rightarrow$ (action, next state).
+                           Maps directly onto SiTAR modules and nets. \\ \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------ 9
+\begin{frame}{What I built (prototype), and insights}
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}[b/.style={draw,thick,rounded corners,minimum width=1.6cm,minimum height=0.7cm,font=\scriptsize},>=Stealth]
+        \node[b,fill=blue!10]   (p) at (0,0)   {Processor};
+        \node[b,fill=orange!20] (c) at (2.7,0) {Cache};
+        \node[b,fill=gray!20]   (m) at (5.4,0) {Memory};
+        \draw[->,thick] ([yshift=1mm]p.east) -- ([yshift=1mm]c.west);
+        \draw[<-,thick] ([yshift=-1mm]p.east) -- ([yshift=-1mm]c.west);
+        \draw[->,thick] ([yshift=1mm]c.east) -- ([yshift=1mm]m.west);
+        \draw[<-,thick] ([yshift=-1mm]c.east) -- ([yshift=-1mm]m.west);
+        \node[font=\tiny] at (1.35,0.35) {req / resp};
+        \node[font=\tiny] at (4.05,0.35) {req / resp};
+      \end{tikzpicture}\\[1mm]
+      \begin{itemize}\scriptsize
+        \item SiTAR two-phase cycle: phase 0 only pulls, phase 1 only pushes, so every net hop costs one cycle.
+        \item Cache 16 sets $\times$ 2 ways $\times$ 32\,B = 1\,KB; write-back / write-through,
+              write-allocate on / off, LRU / random.
+        \item Memory 64\,KB with a 10-cycle access delay.
+        \item Synthetic workload; a shadow copy of memory checks every loaded value.
+        \item All settings chosen at run time through environment variables.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \begin{block}{Insights that connect the prototype to coherence}
+        \footnotesize
+        \begin{itemize}
+          \item A single cache line is already \{invalid, clean, dirty\} $\approx$ \{I, S, M\}.
+                The dirty bit is \emph{ownership}. Coherence adds: what must the \emph{other}
+                caches do?
+          \item Write-through keeps memory always current, which makes coherence easy
+                (the SPARC V8 model: write-through L1 + write-invalidate), but every store
+                goes to memory. That is why real multicores use write-back + MSI/MESI.
+          \item The shadow-memory self-check is a first version of the \emph{data-value
+                invariant} checker for the multicore model.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------ 10
+\begin{frame}{Next steps}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \small
+      \textbf{Future work}\\[1mm]
+      \footnotesize
+      \begin{itemize}
+        \item N cores, private L1s, bus arbiter, MSI with stable states (atomic bus)
+        \item SWMR / data-value checker every cycle
+        \item MESI; split-transaction bus with transient states; shared L2
+        \item Directory protocol; write buffer for TSO
+        \item Experiments: traffic vs cores, false sharing, MSI vs MESI
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \begin{block}{Questions I want to understand next}
+        \footnotesize
+        \begin{itemize}
+          \item How does a directory stay correct without an ordered bus?
+          \item When a store waits in a write buffer, is it ``visible'' for coherence?
+          \item Why do relaxed models (ARM, RISC-V) give up more orderings?
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ------------------------------------------------------------ 11
+\begin{frame}{References}
+  \footnotesize
+  \begin{enumerate}
+    \item[{[1]}] B.\ Barney. \emph{Introduction to Parallel Computing Tutorial}. Lawrence Livermore National
+                 Laboratory. \url{https://hpc.llnl.gov/documentation/tutorials/introduction-parallel-computing-tutorial}
+    % TODO: paste the exact paper title from your first draft between the two dots below
+    \item[{[2]}] N.\ Karanjkar and M.\ P.\ Desai. In \emph{Proc.\ SIMULTECH 2022}, SciTePress, 2022.
+                 doi:10.5220/0011320000003274
+    \item[{[3]}] SiTAR documentation. \url{https://sitar-sim.github.io/sitar/}
+    \item[{[4]}] SPARC International. \emph{The SPARC Architecture Manual, Version 8}. Prentice Hall, 1992.
+    \item[{[5]}] V.\ Nagarajan, D.\ J.\ Sorin, M.\ D.\ Hill and D.\ A.\ Wood. \emph{A Primer on Memory
+                 Consistency and Cache Coherence}, 2nd ed. Synthesis Lectures on Computer Architecture,
+                 Morgan \& Claypool, 2020.  \end{enumerate}
+\end{frame}
+
+% ------------------------------------------------------------ 12
+\begin{frame}{Backup: code, resources and AI-use declaration}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \begin{block}{Code and resources}
+        \scriptsize
+        Repository (SiTAR source, build script, walkthrough page):\\
+        \url{https://github.com/pratikrpatil0/sitar_cache_simulator}\\[2mm]
+        Step-by-step walkthrough of one full simulation run:\\
+        \url{http://127.0.0.1:5500/sitar_cache_simulator/cache_sim/cache_simulator_walkthrough.html}\\[2mm]
+        Build and run:\\
+        \texttt{./build.sh \&\& ./build/sim 1000000}\\
+        Change policy with environment variables, e.g.\\
+        \texttt{WRITE\_POLICY=WT REPLACEMENT=RANDOM}
+      \end{block}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \begin{block}{AI use (Anthropic Claude models)}
+        \scriptsize
+        \begin{itemize}
+          \item \textbf{Claude Sonnet 5.5}: explaining concepts while learning (caches,
+                coherence, consistency), small code snippets and debugging help for the
+                SiTAR model.
+          \item \textbf{Claude Fable 5.2}: discussing design choices for the simulator.
+          \item \textbf{Claude Opus 5.5 (Claude Code)}: line-by-line explanation of my
+                simulator code, the walkthrough page, code comments, a run-command
+                sheet, and drafting the LaTeX of these slides and the report.
+        \end{itemize}
+        I checked the AI explanations against the Primer [5] and SiTAR docs [3];
+        the organisation of the concepts and the plan are my own.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}

@@ -1,0 +1,267 @@
+% ============================================================
+%  MS (Research) Progress Report -- Pratik Patil
+%  Target length: 4 pages (A4, 11pt)
+%  Compile:  pdflatex report.tex   (run twice)
+%       or:  tectonic report.tex
+%       or:  upload to Overleaf and press Recompile
+% ============================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage[margin=2cm]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+
+\setlist{nosep,leftmargin=*}
+\titlespacing*{\section}{0pt}{8pt}{3pt}
+\titlespacing*{\subsection}{0pt}{5pt}{2pt}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+\begin{center}
+  {\Large\bfseries Towards a Configurable Cache Coherence Simulator\\[1mm]
+  for Multicore Memory Hierarchies using SiTAR}\\[2mm]
+  MS (Research) Progress Report\\[1mm]
+  Pratik Patil (Roll No.\ 26431103) \quad$\cdot$\quad Guide: Prof.\ Neha Karanjkar\\
+  Department of Computer Science and Engineering, IIT Goa \quad$\cdot$\quad December 2026\\[1mm]
+  {\small Code: \url{https://github.com/pratikrpatil0/sitar_cache_simulator}\quad
+  Walkthrough: \url{http://127.0.0.1:5500/sitar_cache_simulator/cache_sim/cache_simulator_walkthrough.html}}
+\end{center}
+
+% ------------------------------------------------------------
+\section{Problem statement}
+
+In a shared-memory multicore processor, each core has a private cache that holds
+\emph{copies} of memory blocks. Copies are what make caches fast, but they create a
+correctness problem as soon as a core writes. With write-back caches, if Core~0 and
+Core~1 both read \texttt{X}=0 and then Core~0 writes \texttt{X}=1, the new value
+exists only in Core~0's cache, and Core~1's next read hits on its own copy and
+returns the stale value 0. A \emph{cache coherence protocol} is the set of rules that
+the cache controllers follow so this cannot happen.
+
+The problem I am working on is to build a \textbf{configurable, cycle-based simulator}
+of such a memory hierarchy in the SiTAR framework~[2,3]. The input is a configuration:
+number of cores, cache levels and geometry (sets $\times$ ways $\times$ block size),
+write and replacement policies, the coherence protocol (MSI or MESI, snooping or
+directory), the memory consistency model and a workload. The output is timing
+(cycles, hit and miss rates), traffic (bus or network messages, invalidations,
+write-backs) and, most importantly, a \emph{correctness check} on every cycle.
+A concrete target instance is four cores (two threads each) with private L1 caches,
+a shared bus, a shared L2 and main memory. Simulation is the right tool here because
+real hardware hides its internal states and paper analysis misses timing races,
+while a cycle-based model is fully visible and easy to reconfigure.
+
+% ------------------------------------------------------------
+\section{Significance and aim}
+
+\textbf{Why it matters.} Main memory is much slower than the processor, so caches are
+essential and copies are unavoidable, so every shared-memory multicore, from
+phones to servers, needs coherence. Coherence protocols are also hard to get right:
+real transactions are not atomic, so requests from different cores race, controllers
+need extra \emph{transient} states, and the resulting bugs are rare and timing
+dependent. A simulator in which every state is visible and every invariant can be
+checked is a good place to study them.
+
+\textbf{Aim.} Build a configurable SiTAR model of a multicore memory hierarchy in order to
+(1) implement and compare coherence protocols (MSI, MESI; snooping, directory),
+(2) check correctness with invariant checks and self-checked load values,
+(3) measure the cost of each choice in latency and traffic, and
+(4) study how coherence interacts with memory consistency models (SC, TSO).
+The model should also serve as a learning tool and as a base for later research.
+
+% ------------------------------------------------------------
+\section{Concepts learned this semester}
+
+Most of this semester went into building a clear and organised understanding of the
+concepts, mainly from the Primer by Nagarajan et al.~[5], the LLNL tutorial~[1] and
+the SiTAR model of a SPARC~V8 system~[4].
+
+\subsection{Caches and the memory hierarchy}
+Caches work because of temporal and spatial locality. A cache with capacity $C$, block
+size $B$ and associativity $A$ has $S = C/(B\cdot A)$ sets; an address splits into
+tag, index ($\log_2 S$ bits) and block offset ($\log_2 B$ bits). Misses are
+compulsory, capacity or conflict (the 3C model), and average memory access time is
+$\text{AMAT} = t_{\text{hit}} + m \cdot t_{\text{miss penalty}}$. Write-back caches
+keep a dirty bit and write a block to memory only on eviction; write-through caches
+write every store to the next level. Multi-level hierarchies can be inclusive or
+exclusive, which decides where a block may live and what an eviction must do.
+
+\subsection{What coherence means}
+The Primer defines coherence through two invariants. \textbf{Single-Writer,
+Multiple-Reader (SWMR)}: for any block, at any moment there is either one core that
+may read and write it, or some number of cores that may only read it.
+\textbf{Data-Value}: the value of the block at the start of an epoch equals its value
+at the end of the last read-write epoch. Together they make caches invisible to a
+single location. Coherence is tracked per \emph{block}, not per byte, so two cores
+that write different words of the same block still pass ownership back and forth
+(\emph{false sharing}); this is a performance problem, not a correctness one.
+
+\subsection{Protocols}
+A protocol is a set of cache and memory (or directory) controllers, each a finite state
+machine described by a table of (state, event) $\rightarrow$ (action, next state).
+In \textbf{MSI}, a block in a cache is Modified (only valid copy, may write), Shared
+(read-only copy) or Invalid (Figure~\ref{fig:msi}). A load miss sends \texttt{GetS},
+a store from I or S sends \texttt{GetM}; another core's \texttt{GetM} invalidates S
+copies and makes an M owner supply the data; another core's \texttt{GetS} moves an M
+owner to S; evictions send \texttt{PutS}/\texttt{PutM}. \textbf{MESI} adds
+Exclusive (only copy, clean): a core that reads then writes private data needs one
+\texttt{GetS} instead of \texttt{GetS} plus \texttt{GetM}.
+
+\begin{figure}[h]
+  \centering
+  \begin{tikzpicture}[st/.style={circle,draw,thick,minimum size=9mm,font=\bfseries},
+                      lab/.style={font=\scriptsize,align=center},>=Stealth,thick]
+    \node[st,fill=red!15]   (I) at (0,0)   {I};
+    \node[st,fill=blue!15]  (S) at (4,0)   {S};
+    \node[st,fill=green!25] (M) at (8,0)   {M};
+    \draw[->] (I) to[bend left=20] node[lab,above]{Load / GetS} (S);
+    \draw[->] (S) to[bend left=20] node[lab,above]{Store / GetM} (M);
+    \draw[->] (I) to[bend left=45] node[lab,above]{Store / GetM} (M);
+    \draw[->] (S) to[bend left=20] node[lab,below]{other GetM; evict (PutS)} (I);
+    \draw[->] (M) to[bend left=20] node[lab,below]{other GetS / send data} (S);
+    \draw[->] (M) to[bend left=45] node[lab,below]{other GetM / send data; evict (PutM)} (I);
+  \end{tikzpicture}
+  \caption{Stable states of the MSI protocol for one block in one cache (event / action).
+  Hits (load in S or M, store in M) do not change the state.}
+  \label{fig:msi}
+\end{figure}
+
+Two design axes organise most protocols. \emph{Who keeps track of the copies}: in
+\textbf{snooping}, requests are broadcast on a totally ordered bus and every
+controller watches it; this is simple but the bus does not scale. In a
+\textbf{directory} protocol, a home node keeps the list of sharers and sends
+point-to-point messages, which scales to many cores but must handle races without a
+global order. \emph{What a write does}: \textbf{invalidate} the other copies (the
+common choice) or \textbf{update} them (more traffic). Finally, because a request and
+its data response are separate events, real protocols need \textbf{transient states};
+for example IS$^D$ means a \texttt{GetS} has been issued and the controller is waiting
+for data. Most of the complexity of real protocols lives in these states.
+
+\subsection{Coherence versus consistency}
+This was the most important distinction for me. Coherence is about a \emph{single}
+location. A \textbf{memory consistency model} defines the allowed order of loads and
+stores across \emph{all} locations, i.e.\ which values a load may return.
+\textbf{Sequential Consistency} requires one global interleaving in which
+every core's operations appear in program order, so all four orderings
+(Load$\rightarrow$Load, Load$\rightarrow$Store, Store$\rightarrow$Store,
+Store$\rightarrow$Load) are kept. \textbf{TSO} (x86) lets a store wait in a FIFO
+write buffer, which relaxes only Store$\rightarrow$Load. In the store-buffering test
+(\texttt{x}=\texttt{y}=0; Core~1: \texttt{x=1; r1=y}; Core~2: \texttt{y=1; r2=x}),
+SC forbids \texttt{r1=r2=0} but TSO allows it, because both stores may still be in
+the buffers when the loads execute; a \texttt{FENCE} between store and load forbids
+it again, and a core may read its own buffered store (bypassing). Relaxed models
+(ARM, Power, RISC-V) relax more orderings for performance. So caches can be perfectly
+coherent and a program can still observe surprising results; the two must be studied
+together. The SPARC~V8 SiTAR model~[4] I studied uses write-through L1 caches with
+write-invalidate and provides SC, which showed me a simple, correct baseline.
+
+\subsection{SiTAR}
+SiTAR~[2,3] describes hardware as \emph{modules} connected by \emph{nets} of fixed
+capacity, and \emph{procedures} that describe behaviour with \texttt{wait}
+statements; these are compiled to C++ state machines. Each cycle has two phases:
+in phase~0 modules only pull from nets and in phase~1 they only push, so a token
+pushed in cycle $t$ is read in cycle $t+1$ and every hop costs one cycle. This makes
+the model deterministic and independent of the order in which modules run, and it
+fits coherence controllers well: each controller becomes a module and each message
+type travels on a net.
+
+% ------------------------------------------------------------
+\section{Approach and subtasks}
+
+The plan is to learn a concept on paper, make it visible in a small model, and then
+grow the model one feature at a time so that each new step can be compared with a
+simpler version that already works. Table~\ref{tab:tasks} lists the status.
+
+\begin{table}[h]
+  \centering\small
+  \begin{tabularx}{\textwidth}{@{}lXl@{}}
+    \toprule
+    Stage & Subtask & Status \\ \midrule
+    0 Foundations & LLNL parallel computing tutorial; caches, locality, AMAT, 3C & Done \\
+    1 SiTAR       & framework study; SPARC~V8 model study; course core--memory assignment & Done \\
+    2 Theory      & Primer Ch.~1--6: SWMR, MSI/MESI, snooping vs directory, SC, TSO & Done \\
+    3 Prototype   & single core + configurable cache + memory; public repo & Done \\
+    4 Multicore   & N cores, private L1s, snooping bus, MSI (stable states, atomic bus) & Next \\
+    5 Extensions  & invariant checker; MESI; transient states; shared L2; directory & Planned \\
+    6 Consistency & write buffer (TSO), litmus tests, experiments & Planned \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Plan and status of subtasks.}
+  \label{tab:tasks}
+\end{table}
+
+% ------------------------------------------------------------
+\section{What was built, and insights}
+
+The prototype is a SiTAR model with three modules, \texttt{Processor}, \texttt{Cache}
+and \texttt{Memory}, connected by request and response nets. The processor runs a
+synthetic program of instruction fetches, loads and stores, and keeps a shadow copy of
+memory to check every loaded value. The cache has 16 sets $\times$ 2 ways $\times$
+32-byte blocks (1\,KB) and supports write-back or write-through, write-allocate on or
+off, and LRU or random replacement; memory is 64\,KB with a 10-cycle access delay.
+All settings are chosen at run time through environment variables.
+
+\textbf{Insights.} (i) The line states of a single write-back cache, \{invalid, clean,
+dirty\}, already correspond to I, S and M: the dirty bit is ownership. What coherence
+adds is the question of what the \emph{other} caches must do. (ii) Write-through makes
+coherence easy because memory is always up to date (as in the SPARC~V8 model), but it
+costs far more traffic, which explains why real multicores use write-back caches with
+MSI or MESI. (iii) The
+shadow-memory self-check is a first version of the data-value invariant checker that
+the multicore model will need. A limitation is that the workload is synthetic and
+there is only one core, so no coherence events happen yet.
+
+% ------------------------------------------------------------
+\section{Next steps}
+
+The work that remains is:
+\begin{itemize}
+  \item build N cores with private L1 caches, a bus arbiter and MSI with stable states
+        on an atomic bus;
+  \item add an SWMR and data-value checker that runs every cycle;
+  \item move to MESI and a split-transaction bus with transient states and a shared L2;
+  \item add a directory protocol and a TSO write buffer;
+  \item run experiments on traffic versus number of cores, false sharing, and MSI vs MESI.
+\end{itemize}
+
+% ------------------------------------------------------------
+\section*{Declaration of AI use}
+
+I used Anthropic's Claude models as follows.
+\textbf{Claude Sonnet 5.5}: explanations of concepts while learning (caches, coherence,
+consistency), small code snippets and debugging help for the SiTAR model.
+\textbf{Claude Fable 5.2}: discussing design choices for the simulator.
+\textbf{Claude Opus 5.5} (through Claude Code): line-by-line explanation of my simulator
+code, the interactive walkthrough page, comments in the code, a sheet of run commands,
+and drafting the \LaTeX{} of this report and the slides.
+I checked
+the AI explanations against the Primer~[5] and the SiTAR documentation~[3]; the
+organisation of the concepts and the research plan are my own.
+
+% ------------------------------------------------------------
+\begin{thebibliography}{9}\small
+\setlength{\itemsep}{0pt}
+\bibitem{llnl} B.~Barney. \emph{Introduction to Parallel Computing Tutorial}.
+  Lawrence Livermore National Laboratory.
+  \url{https://hpc.llnl.gov/documentation/tutorials/introduction-parallel-computing-tutorial}
+% TODO: paste the exact paper title from your first draft after the authors
+\bibitem{sitar} N.~Karanjkar and M.~P.~Desai. In \emph{Proc.\ SIMULTECH 2022},
+  SciTePress, 2022. doi:10.5220/0011320000003274
+\bibitem{sitardoc} SiTAR documentation. \url{https://sitar-sim.github.io/sitar/}
+\bibitem{sparc} SPARC International. \emph{The SPARC Architecture Manual, Version~8}.
+  Prentice Hall, 1992.
+\bibitem{primer} V.~Nagarajan, D.~J.~Sorin, M.~D.~Hill and D.~A.~Wood.
+  \emph{A Primer on Memory Consistency and Cache Coherence}, 2nd ed.
+  Synthesis Lectures on Computer Architecture, Morgan \& Claypool, 2020.\end{thebibliography}
+
+\end{document}

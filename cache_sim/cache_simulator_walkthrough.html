@@ -72,7 +72,13 @@ td.ln{white-space:nowrap;font-size:13px;color:var(--soft);font-family:ui-monospa
 <div class="wrap">
 <h1>One complete run of the cache simulator, step by step</h1>
 <p class="lead">This page follows one real, tiny run of <code>cache_simulator.sitar</code> from start to finish. It covers every box, every mailbox and every piece of code that runs, in the order it happens. The run has 2 instructions and 4 memory requests, and ends at cycle 50.</p>
-<pre>TOTAL_INSTRUCTIONS=2 P_LOAD=0.5 P_STORE=0.5 DATA_SPAN=64 ./build/sim 1000000</pre>
+<h3>Run it yourself to get exactly this result</h3>
+<p>In the Ubuntu terminal, from the repository folder:</p>
+<pre>cd sitar_cache_simulator/cache_sim
+./build.sh
+TOTAL_INSTRUCTIONS=2 P_LOAD=0.5 P_STORE=0.5 DATA_SPAN=64 SEED=1 ./build/sim 1000000</pre>
+<p><code>./build.sh</code> builds the simulator once; the last line runs it. The settings before <code>./build/sim</code> give 2 instructions, a 50% chance of a LOAD and of a STORE, a 64-byte data region, and random seed 1 (the default; the same seed always gives the same addresses and data). The log printed is the one traced on this page, and the report ends with:</p>
+<pre>RESULT cycles=50 instructions=2 hits=1 misses=3 writebacks=0 mem_writes=0 mem_accesses=3 mismatches=0</pre>
 
 <figure>
 <div class="scroll">
