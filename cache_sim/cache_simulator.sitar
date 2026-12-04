@@ -1,8 +1,26 @@
+// ================================================================
+// cache simulator in sitar : processor -> cache -> memory
+// procedure MemPort = one transaction (send request and wait for response)
+// processor and cache both are using this same procedure (each one has own copy)
+// the include block below have all common things: structs, enums, helper functions
+// sitar put this include block in MemPort.h, so other modules can also include it
+// ================================================================
 procedure MemPort
 
     include $
+    // include guard, so these definitions not come two times when MemPort.h is included again
     #ifndef SIM_SHARED_DEFINITIONS
     #define SIM_SHARED_DEFINITIONS
+    // libraries we are using:
+    //   cstdint   -> uint8_t, uint32_t, uint64_t (int types with fixed size)
+    //   cstring   -> memcpy, memset (copy bytes / make bytes zero)
+    //   cstdlib   -> getenv, atol, atof (for reading environment variables)
+    //   string, sstream, iomanip -> making strings for log, hex printing, setw
+    //   iostream  -> std::cout for the final report
+    //   random    -> std::mt19937 random generator (coin flips and random address)
+    //   map       -> std::map used for shadow memory in processor
+    //   vector    -> byte array of memory
+    //   algorithm -> std::max
     #include <cstdint>
     #include <cstring>
     #include <cstdlib>
@@ -15,10 +33,14 @@ procedure MemPort
     #include <vector>
     #include <algorithm>
 
+    // type of access. processor only generate IFETCH, LOAD, STORE
+    // ATOMICLOADSTORE is swap (read old + write new), supported but not generated
     enum AccessType : uint8_t { IFETCH = 0, LOAD = 1, STORE = 2, ATOMICLOADSTORE = 3 };
 
+    // size value is directly the number of bytes. cache use BLOCK_SIZE (32) for full block
     enum AccessSize : uint8_t { WORD = 4, DOUBLEWORD = 8, QUADWORD = 16 };
 
+    // status that goes back in response: OK or which error happend
     enum ErrorStatus : uint8_t {
         STATUS_OK            = 0,
         STATUS_OUT_OF_BOUNDS = 1,
@@ -26,18 +48,25 @@ procedure MemPort
         STATUS_BAD_SIZE      = 3
     };
 
+    // cache policies, selected at run time from env variables
     enum WritePolicy { WRITE_BACK = 0, WRITE_THROUGH = 1 };
     enum ReplPolicy  { REPL_LRU   = 0, REPL_RANDOM   = 1 };
 
+    // max data bytes in one token, so block size can not be more then 64
     const int MAX_DATA_BYTES = 64;
 
+    // request and response are like 'letters' which go through the nets
+    // pragma pack(1) = no padding bytes, so sizeof is exactly 70 and 66
+    // (without it compiler add padding and Request become 72 bytes)
     #pragma pack(push, 1)
+    // request = address(4) + type(1) + size(1) + data(64) = 70 bytes
     struct Request {
         uint32_t address;
         uint8_t  type;
         uint8_t  size;
         uint8_t  data[MAX_DATA_BYTES];
     };
+    // response = status(1) + size(1) + data(64) = 66 bytes
     struct Response {
         uint8_t  status;
         uint8_t  size;
@@ -45,25 +74,33 @@ procedure MemPort
     };
     #pragma pack(pop)
 
+    // net width must be same as struct size. static_assert give compile error
+    // if someone change the struct and forget to change the widths 70 / 66
     #define REQ_BYTES  70
     #define RESP_BYTES 66
     static_assert(sizeof(Request)  == REQ_BYTES,  "update the width 70 of request nets/ports");
     static_assert(sizeof(Response) == RESP_BYTES, "update the width 66 of response nets/ports");
 
+    // initial memory value: byte at address A is A & 0xFF (last 2 hex digits of address)
+    // so we always know what data should come back, used for checking
     inline uint8_t initialByte(uint32_t address) { return (uint8_t)(address & 0xFF); }
 
+    // big endian: biggest byte goes at lowest address
+    // putWordBE = number -> 4 bytes, getWordBE = 4 bytes -> number
     inline void putWordBE(uint8_t* b, uint32_t v) {
         b[0] = (v >> 24) & 0xFF;  b[1] = (v >> 16) & 0xFF;  b[2] = (v >> 8) & 0xFF;  b[3] = v & 0xFF;
     }
     inline uint32_t getWordBE(const uint8_t* b) {
         return ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | (uint32_t)b[3];
     }
+    // expected word at an address if nobody stored there before
     inline uint32_t initialWord(uint32_t address) {
         uint8_t b[4];
         for (int i = 0; i < 4; i++) b[i] = initialByte(address + i);
         return getWordBE(b);
     }
 
+    // below functions are only for printing the logs nicely
     inline const char* typeName(uint8_t type) {
         switch (type) {
             case IFETCH:          return "IFETCH";
@@ -101,8 +138,11 @@ procedure MemPort
             s << " data=[" << bytesToString(r.data, r.size) << "]";
         return s.str();
     }
+    // x & (x-1) is 0 only when x is power of 2 (like 4, 8, 32)
     inline bool isPowerOfTwo(int x) { return x > 0 && (x & (x - 1)) == 0; }
 
+    // read run time parameter from environment variable, if not given use default
+    // example: MEMORY_DELAY=20 ./build/sim 1000000
     inline long envInt(const char* name, long def) {
         const char* v = std::getenv(name);  return v ? std::atol(v) : def;
     }
@@ -115,9 +155,13 @@ procedure MemPort
     #endif
     $
 
+    // decl = variables of the procedure (they become class members in c++)
     decl $
+    // procedure can not have own ports, so we keep pointers here
+    // and the owner module give its own ports in its init
     outport<REQ_BYTES>*  req_port;
     inport<RESP_BYTES>*  resp_port;
+    // owner fill req before 'run mem' and read resp after it
     Request  req;
     Response resp;
     token<REQ_BYTES>  req_token;
@@ -125,37 +169,55 @@ procedure MemPort
     bool sent;
     bool received;
     $
+    // init run only once before simulation start
     init $ req_port = nullptr; resp_port = nullptr; $
 
+    // behavior of MemPort (it runs when owner do 'run mem'):
+    //  1) in phase 1 push the request (if net full, try again next cycle)
+    //  2) in phase 0 check for response every cycle until it come
+    //  3) unpack response and finish, then control go back to the owner
     behavior
         $sent = false;$;
         do
+            // push is allowed only in phase 1 (write phase)
             wait until (this_phase == 1);
             $
             sitar::pack(req_token, req);
             sent = req_port->push(req_token);
             $;
+            // net was full -> wait one phase and try again
             if (not sent) then wait; end if;
         while (not sent) end do;
 
         $received = false;$;
         do
+            // pull is allowed only in phase 0 (read phase)
             wait until (this_phase == 0);
             $received = resp_port->pull(resp_token);$;
+            // nothing came yet. this wait is imp, without it loop never move ahead in time
             if (not received) then wait; end if;
         while (not received) end do;
 
+        // response came, copy token bytes back into resp struct
         $sitar::unpack(resp_token, resp);$;
     end behavior
 end procedure
 
+// ================================================================
+// Processor: makes fake program traffic (no real instructions like add)
+// every instruction: IFETCH -> execution delay -> maybe LOAD -> maybe STORE
+// it also check every loaded data with the shadow map (self check)
+// ================================================================
 module Processor
+    // ports to cache side, widths same as Request / Response size
     outport req_out : width 70
     inport  resp_in : width 66
 
+    // own copy of MemPort for sending requests to cache
     procedure mem : MemPort
 
     decl $
+    // parameters, values are set by Top from env variables
     int      EXECUTION_DELAY;
     double   P_LOAD;
     double   P_STORE;
@@ -164,22 +226,28 @@ module Processor
     uint32_t DATA_BASE, DATA_SPAN;
     unsigned SEED;
 
+    // pc = address of next instruction
     uint32_t pc;
     bool     do_load, do_store;
     bool     finished;
+    // random generator (mersenne twister), seeded with SEED so every run is repeatable
     std::mt19937 rng;
+    // shadow memory: address -> last value stored by processor, used to check loads
     std::map<uint32_t, uint32_t> shadow;
 
+    // counters for final report
     uint64_t instructions_done, n_ifetch, n_load, n_store, n_atomic;
     uint64_t n_errors, n_data_mismatch;
     uint64_t total_wait_cycles;
     uint64_t issue_cycle, finish_cycle;
 
+    // fill the request form and note the start time
     void issue(uint8_t type, uint32_t address, uint64_t now) {
         memset(&mem.req, 0, sizeof(Request));
         mem.req.type    = type;
         mem.req.address = address;
         mem.req.size    = WORD;
+        // for store we put random 32 bit value as data (in big endian)
         if (type == STORE || type == ATOMICLOADSTORE)
             putWordBE(mem.req.data, (uint32_t)rng());
         issue_cycle = now;
@@ -187,6 +255,7 @@ module Processor
             << " | send    " << requestToString(mem.req);
     }
 
+    // called when response come back: find latency, update counters and check data
     void complete(uint64_t now) {
         Request&  q = mem.req;
         Response& r = mem.resp;
@@ -197,6 +266,7 @@ module Processor
         if (q.type == STORE)  n_store++;
         if (q.type == ATOMICLOADSTORE) n_atomic++;
 
+        // error came from memory / cache, just count it and print
         if (r.status != STATUS_OK) {
             n_errors++;
             log << std::endl << "instr " << std::setw(4) << instructions_done
@@ -204,6 +274,7 @@ module Processor
                 << " -> " << statusName(r.status);
             return;
         }
+        // store is done, so remember the value in shadow
         if (q.type == STORE) {
             shadow[q.address] = getWordBE(q.data);
             log << std::endl << "instr " << std::setw(4) << instructions_done
@@ -211,23 +282,31 @@ module Processor
                 << "  (latency " << latency << " cycles)";
             return;
         }
+        // for load / ifetch: expected = shadow value if we stored there before,
+        // otherwise the initial memory pattern
         uint32_t got      = getWordBE(r.data);
         uint32_t expected = shadow.count(q.address) ? shadow[q.address] : initialWord(q.address);
         log << std::endl << "instr " << std::setw(4) << instructions_done
             << " | receive " << typeName(q.type) << " addr=" << hex32(q.address)
             << " data=[" << bytesToString(r.data, r.size) << "]"
             << "  (latency " << latency << " cycles)";
+        // if both not same then cache gave wrong data (should never happen)
         if (got != expected) {
             n_data_mismatch++;
             log << "  <-- DATA MISMATCH, expected " << hex32(expected);
         }
+        // atomic also write new value so update shadow also
         if (q.type == ATOMICLOADSTORE) shadow[q.address] = getWordBE(q.data);
     }
 
+    // coin flip: return true with probability p
     bool chance(double p) { return std::uniform_real_distribution<double>(0.0, 1.0)(rng) < p; }
+    // random word aligned address inside data region DATA_BASE ... DATA_BASE + DATA_SPAN
     uint32_t randomDataAddress() { return DATA_BASE + (rng() % (DATA_SPAN / 4)) * 4; }
+    // next instruction is pc + 4, after CODE_SIZE it wrap to start (like a loop in program)
     uint32_t nextPc() { return CODE_BASE + ((pc - CODE_BASE + 4) % CODE_SIZE); }
 
+    // processor part of final report. CPI = total cycles / instructions
     void printStats() {
         uint64_t accesses = std::max<uint64_t>(1, n_ifetch + n_load + n_store + n_atomic);
         std::cout << "\n  Processor:"
@@ -243,6 +322,8 @@ module Processor
     }
     $
 
+    // default values (Top override them later in its own init)
+    // also giving our ports to the MemPort procedure here
     init $
     EXECUTION_DELAY = 1;  P_LOAD = 0.3;  P_STORE = 0.2;  TOTAL_INSTRUCTIONS = 20;
     CODE_BASE = 0;  CODE_SIZE = 256;  DATA_BASE = 0x8000;  DATA_SPAN = 1024;  SEED = 1;
@@ -253,7 +334,9 @@ module Processor
     mem.resp_port = &resp_in;
     $
 
+    // main instruction loop of the processor
     behavior
+        // seed is set here and not in init, because Top init run after this module init
         $
         rng.seed(SEED);
         pc = CODE_BASE;
@@ -261,15 +344,19 @@ module Processor
             << " P_STORE=" << P_STORE << " TOTAL_INSTRUCTIONS=" << TOTAL_INSTRUCTIONS;
         $;
 
+        // one loop iteration = one instruction
         do
+            // 1) instruction fetch. 'run mem' block here until the answer come
             $issue(IFETCH, pc, current_time.cycle());$;
             run mem;
             $complete(current_time.cycle());  pc = nextPc();$;
 
+            // 2) execute: just wait some cycles (only one time per instruction)
             if (EXECUTION_DELAY > 0) then
                 wait(EXECUTION_DELAY, 0);
             end if;
 
+            // 3) load with probability P_LOAD
             $do_load = chance(P_LOAD);$;
             if (do_load) then
                 $issue(LOAD, randomDataAddress(), current_time.cycle());$;
@@ -277,6 +364,7 @@ module Processor
                 $complete(current_time.cycle());$;
             end if;
 
+            // 4) store with probability P_STORE (separate coin, not depend on load)
             $do_store = chance(P_STORE);$;
             if (do_store) then
                 $issue(STORE, randomDataAddress(), current_time.cycle());$;
@@ -284,9 +372,11 @@ module Processor
                 $complete(current_time.cycle());$;
             end if;
 
+            // 5) instruction finished
             $instructions_done++;$;
         while (instructions_done < TOTAL_INSTRUCTIONS) end do;
 
+        // all done, Top is waiting for this finished flag
         $
         finished     = true;
         finish_cycle = current_time.cycle();
@@ -295,16 +385,23 @@ module Processor
     end behavior
 end module
 
+// ================================================================
+// Memory: simple byte array. check request, wait DELAY cycles and reply
+// it dont know who is asking (cache or processor), it just use the size field
+// ================================================================
 module Memory
+    // SIZE is template parameter, fixed at compile time (Top use Memory<65536>)
     parameter int SIZE = 65536
 
     inport  req_in   : width 70
     outport resp_out : width 66
 
+    // Memory not uses MemPort, so we include the header manually for structs and helpers
     include $#include "MemPort.h"$
 
     decl $
     int DELAY;
+    // actual storage of memory
     std::vector<uint8_t> bytes;
     token<REQ_BYTES>  req_token;
     token<RESP_BYTES> resp_token;
@@ -313,6 +410,7 @@ module Memory
     bool     got_request;
     uint64_t n_reads, n_writes, n_errors;
 
+    // check the request and do read / write. checks order: size, alignment, bounds
     void serve() {
         memset(&resp, 0, sizeof(Response));
         resp.status = STATUS_OK;
@@ -320,6 +418,7 @@ module Memory
             resp.status = STATUS_BAD_SIZE;
         else if (req.address % req.size != 0)
             resp.status = STATUS_MISALIGNED;
+        // uint64_t cast is for no overflow when adding
         else if ((uint64_t)req.address + req.size > (uint64_t)SIZE)
             resp.status = STATUS_OUT_OF_BOUNDS;
 
@@ -328,12 +427,15 @@ module Memory
             log << std::endl << "got  " << requestToString(req) << "  -> ERROR " << statusName(resp.status);
             return;
         }
+        // pointer to first byte of requested address
         uint8_t* location = &bytes[req.address];
+        // read part (atomic also read the old value first)
         if (req.type == IFETCH || req.type == LOAD || req.type == ATOMICLOADSTORE) {
             memcpy(resp.data, location, req.size);
             resp.size = req.size;
             n_reads++;
         }
+        // write part (atomic write after read, so it work like swap)
         if (req.type == STORE || req.type == ATOMICLOADSTORE) {
             memcpy(location, req.data, req.size);
             n_writes++;
@@ -348,6 +450,7 @@ module Memory
     }
     $
 
+    // fill memory with known pattern A & 0xFF
     init $
     DELAY = 10;
     bytes.resize(SIZE);
@@ -356,9 +459,11 @@ module Memory
     got_request = false;
     $
 
+    // memory loop forever: get request -> serve -> wait DELAY -> send response
     behavior
         do
             $got_request = false;$;
+            // check request net every cycle in phase 0
             do
                 wait until (this_phase == 0);
                 $got_request = req_in.pull(req_token);$;
@@ -367,10 +472,12 @@ module Memory
 
             $sitar::unpack(req_token, req);  serve();$;
 
+            // memory latency, same for every request (default 10)
             if (DELAY > 0) then
                 wait(DELAY, 0);
             end if;
 
+            // send response in phase 1
             wait until (this_phase == 1);
             $
             sitar::pack(resp_token, resp);
@@ -382,19 +489,29 @@ module Memory
     end behavior
 end module
 
+// ================================================================
+// Cache: set associative cache between processor and memory
+// NUM_SETS x NUM_WAYS x BLOCK_SIZE (default 16 x 2 x 32 = 1 KB)
+// write back / write through, write allocate / no write allocate, LRU / random
+// if ENABLED is 0 it just pass every request to memory
+// ================================================================
 module Cache
+    // template parameters, change them in Top and rebuild
     parameter int NUM_SETS   = 16
     parameter int NUM_WAYS   = 2
     parameter int BLOCK_SIZE = 32
 
+    // two pair of ports: cpu side (cache is server) and memory side (cache is client)
     inport  cpu_req_in   : width 70
     outport cpu_resp_out : width 66
     outport mem_req_out  : width 70
     inport  mem_resp_in  : width 66
 
+    // MemPort for talking with memory
     procedure mem : MemPort
 
     decl $
+    // run time settings, Top set them from env variables
     bool     ENABLED;
     int      HIT_DELAY;
     int      WRITE_POLICY;
@@ -402,6 +519,8 @@ module Cache
     int      REPLACEMENT;
     unsigned SEED;
 
+    // one cache slot (line). valid = has data, dirty = changed but not written to memory yet
+    // tag = to know which block is here, last_used = for LRU
     struct Line {
         bool     valid;
         bool     dirty;
@@ -409,6 +528,7 @@ module Cache
         uint64_t last_used;
         uint8_t  data[BLOCK_SIZE];
     };
+    // all slots: lines[set][way]
     Line lines[NUM_SETS][NUM_WAYS];
 
     token<REQ_BYTES>  req_token;
@@ -416,10 +536,12 @@ module Cache
     Request  req;
     Response resp;
     bool     got_request;
+    // address split result of current request
     uint32_t set_idx, tag, offset;
     int      way;
     bool     is_write;
 
+    // flags filled by lookup(), they decide which steps the behavior will do
     bool do_bypass;
     bool line_ready;
     bool do_writeback;
@@ -427,6 +549,7 @@ module Cache
     bool do_write_around;
     bool do_write_through;
 
+    // counter for LRU, increase on every access
     uint64_t access_clock;
     std::mt19937 rng;
 
@@ -434,14 +557,17 @@ module Cache
     uint64_t n_read_hits, n_read_misses, n_write_hits, n_write_misses;
     uint64_t n_fills, n_writebacks, n_mem_writes, n_errors;
 
+    // make block start address back from tag and set (needed for write back)
     uint32_t blockAddress(uint32_t t, uint32_t s) { return (t * NUM_SETS + s) * BLOCK_SIZE; }
 
+    // search the set for valid line with same tag, return the way or -1 if miss
     int findWay() {
         for (int w = 0; w < NUM_WAYS; w++)
             if (lines[set_idx][w].valid && lines[set_idx][w].tag == tag) return w;
         return -1;
     }
 
+    // which way to replace: first empty way, else random or LRU (smallest last_used)
     int chooseVictim() {
         for (int w = 0; w < NUM_WAYS; w++)
             if (!lines[set_idx][w].valid) return w;
@@ -452,12 +578,15 @@ module Cache
         return lru;
     }
 
+    // lookup decide everything for this request (takes no time)
+    // it only set the flags, then behavior do the memory trips according to flags
     void lookup() {
         memset(&resp, 0, sizeof(Response));
         resp.status = STATUS_OK;
         do_bypass = line_ready = do_writeback = do_fill = do_write_around = do_write_through = false;
         is_write = (req.type == STORE || req.type == ATOMICLOADSTORE);
 
+        // cache disabled -> just forward to memory
         if (!ENABLED) {
             n_requests++;
             do_bypass = true;
@@ -465,12 +594,14 @@ module Cache
             return;
         }
 
+        // address split: offset = byte inside block, set = which set, tag = rest of address
         offset  = req.address % BLOCK_SIZE;
         set_idx = (req.address / BLOCK_SIZE) % NUM_SETS;
         tag     = req.address / (BLOCK_SIZE * NUM_SETS);
         log << std::endl << "got  " << requestToString(req)
             << "  [set=" << set_idx << " tag=0x" << std::hex << tag << std::dec << " off=" << offset << "]";
 
+        // size and alignment check (bounds check is done by memory)
         if (req.size == 0 || req.size > BLOCK_SIZE || !isPowerOfTwo(req.size)) {
             resp.status = STATUS_BAD_SIZE;
         } else if (req.address % req.size != 0) {
@@ -483,6 +614,7 @@ module Cache
         }
         n_requests++;
 
+        // hit: data is already in cache
         way = findWay();
         if (way >= 0) {
             n_hits++;
@@ -492,13 +624,16 @@ module Cache
             return;
         }
 
+        // miss
         n_misses++;
         if (is_write) n_write_misses++; else n_read_misses++;
+        // store miss with no write allocate -> write around, dont bring the block
         if (req.type == STORE && !WRITE_ALLOCATE) {
             do_write_around = true;
             log << "  -> MISS, no-write-allocate: store goes directly to memory";
             return;
         }
+        // load miss or write allocate: pick a way, if victim is dirty first write it back
         way = chooseVictim();
         Line& victim = lines[set_idx][way];
         log << "  -> MISS, use way " << way;
@@ -511,6 +646,7 @@ module Cache
         do_fill = true;
     }
 
+    // write back = store full dirty block to memory
     void prepareWriteback() {
         Line& victim = lines[set_idx][way];
         memset(&mem.req, 0, sizeof(Request));
@@ -520,6 +656,7 @@ module Cache
         memcpy(mem.req.data, victim.data, BLOCK_SIZE);
     }
     void finishWriteback() {
+        // if write back fail we dont lose data, keep the dirty line and return error
         if (mem.resp.status != STATUS_OK) {
             n_errors++;
             resp.status = mem.resp.status;
@@ -533,6 +670,7 @@ module Cache
         log << std::endl << "write-back of " << hex32(mem.req.address) << " done";
     }
 
+    // fill = load full block from memory, block start address = address - offset
     void prepareFill() {
         memset(&mem.req, 0, sizeof(Request));
         mem.req.type    = LOAD;
@@ -546,6 +684,7 @@ module Cache
             log << std::endl << "block fetch failed: " << statusName(mem.resp.status);
             return;
         }
+        // put the new block in the slot
         Line& line = lines[set_idx][way];
         line.valid = true;
         line.dirty = false;
@@ -557,15 +696,19 @@ module Cache
             << set_idx << " way " << way << ": [" << bytesToString(line.data, BLOCK_SIZE, 8) << "]";
     }
 
+    // actual read / write on the line, also update the LRU stamp
     void accessLine() {
         if (!line_ready) return;
         Line& line = lines[set_idx][way];
+        // ++access_clock then stamp the line, bigger number = used more recently
         line.last_used = ++access_clock;
         uint8_t* p = &line.data[offset];
+        // for load / ifetch / atomic copy data into response (atomic read before write)
         if (req.type != STORE) {
             memcpy(resp.data, p, req.size);
             resp.size = req.size;
         }
+        // write data in line. write back -> only mark dirty, write through -> also send to memory
         if (is_write) {
             memcpy(p, req.data, req.size);
             if (WRITE_POLICY == WRITE_BACK) line.dirty = true;
@@ -573,6 +716,7 @@ module Cache
         }
     }
 
+    // for write through and write around: send the 4 byte store to memory
     void prepareMemoryWrite() {
         mem.req      = req;
         mem.req.type = STORE;
@@ -584,6 +728,7 @@ module Cache
             << (do_write_around ? "write-around" : "write-through") << ")";
     }
 
+    // cache part of final report
     void printStats() {
         if (!ENABLED) {
             std::cout << "\n  Cache: DISABLED (" << n_requests << " requests passed to memory)";
@@ -613,24 +758,30 @@ module Cache
     $
 
     init $
+    // compile time checks on the parameters
     static_assert(BLOCK_SIZE >= 16 && BLOCK_SIZE <= MAX_DATA_BYTES, "BLOCK_SIZE must be 16..64");
     static_assert((NUM_SETS & (NUM_SETS - 1)) == 0 && (NUM_WAYS & (NUM_WAYS - 1)) == 0
                   && (BLOCK_SIZE & (BLOCK_SIZE - 1)) == 0, "cache parameters must be powers of 2");
+    // default settings
     ENABLED = true;  HIT_DELAY = 1;  WRITE_POLICY = WRITE_BACK;  WRITE_ALLOCATE = true;
     REPLACEMENT = REPL_LRU;  SEED = 1;
+    // all lines invalid at start (cache is empty)
     memset(lines, 0, sizeof(lines));
     access_clock = 0;
     n_requests = n_hits = n_misses = n_read_hits = n_read_misses = n_write_hits = n_write_misses = 0;
     n_fills = n_writebacks = n_mem_writes = n_errors = 0;
     got_request = false;
+    // give memory side ports to MemPort
     mem.req_port  = &mem_req_out;
     mem.resp_port = &mem_resp_in;
     $
 
+    // cache loop: get request -> lookup -> do needed memory trips -> wait hit delay -> reply
     behavior
         $rng.seed(SEED);$;
         do
             $got_request = false;$;
+            // wait for request from processor (polling in phase 0)
             do
                 wait until (this_phase == 0);
                 $got_request = cpu_req_in.pull(req_token);$;
@@ -639,36 +790,43 @@ module Cache
 
             $sitar::unpack(req_token, req);  lookup();$;
 
+            // cache disabled: forward request and copy back the answer
             if (do_bypass) then
                 $mem.req = req;$;
                 run mem;
                 $resp = mem.resp;$;
             end if;
 
+            // dirty victim: first write it back
             if (do_writeback) then
                 $prepareWriteback();$;
                 run mem;
                 $finishWriteback();$;
             end if;
 
+            // bring the block from memory
             if (do_fill) then
                 $prepareFill();$;
                 run mem;
                 $finishFill();$;
             end if;
 
+            // read or write the line (only if line_ready)
             $accessLine();$;
 
+            // write through or write around: send the store to memory
             if (do_write_through or do_write_around) then
                 $prepareMemoryWrite();$;
                 run mem;
                 $finishMemoryWrite();$;
             end if;
 
+            // cache access time (not added in bypass mode)
             if (HIT_DELAY > 0 and not do_bypass) then
                 wait(HIT_DELAY, 0);
             end if;
 
+            // send response to processor in phase 1
             wait until (this_phase == 1);
             $
             sitar::pack(resp_token, resp);
@@ -682,21 +840,30 @@ module Cache
     end behavior
 end module
 
+// ================================================================
+// Top: make all modules, connect them with nets, read settings, stop and print report
+// ================================================================
 module Top
+    // the three modules. Cache<sets, ways, block size>, Memory<size in bytes>
     submodule P : Processor
     submodule C : Cache<16, 2, 32>
     submodule M : Memory<65536>
 
+    // nets are like mailbox, capacity 1 is enough because processor and cache are
+    // blocking (only one request at a time)
     net n_cpu_req  : capacity 1 width 70
     net n_cpu_resp : capacity 1 width 66
     net n_mem_req  : capacity 1 width 70
     net n_mem_resp : capacity 1 width 66
 
+    // => means module push into the net, <= means module pull from the net
+    // processor <-> cache
     P.req_out      => n_cpu_req
     C.cpu_req_in   <= n_cpu_req
     C.cpu_resp_out => n_cpu_resp
     P.resp_in      <= n_cpu_resp
 
+    // cache <-> memory
     C.mem_req_out  => n_mem_req
     M.req_in       <= n_mem_req
     M.resp_out     => n_mem_resp
@@ -709,6 +876,7 @@ module Top
     $
 
     init $
+    // read all run time parameters from env variables (no rebuild needed to change)
     P.EXECUTION_DELAY    = envInt   ("EXECUTION_DELAY", 1);
     P.P_LOAD             = envDouble("P_LOAD", 0.3);
     P.P_STORE            = envDouble("P_STORE", 0.2);
@@ -726,6 +894,7 @@ module Top
     M.DELAY    = envInt("MEMORY_DELAY", 10);
     MAX_CYCLES = envInt("MAX_CYCLES", 1000000);
 
+    // logging control: LOG=0 all off, LOG_P / LOG_C / LOG_M for each module
     bool log_all = envInt("LOG", 1);
     if (!log_all || !envInt("LOG_P", 1)) P.log.turnOFF();
     if (!log_all || !envInt("LOG_C", 1)) C.log.turnOFF();
@@ -733,9 +902,11 @@ module Top
     if (!log_all)                        log.turnOFF();
     $
 
+    // Top just wait until processor finished or MAX_CYCLES reached
     behavior
         wait until ($P.finished || current_time.cycle() >= MAX_CYCLES$);
 
+        // print the final report
         $
         if (!P.finished) P.finish_cycle = current_time.cycle();
         std::cout << "\n\n======================== SIMULATION REPORT ========================";
@@ -750,6 +921,7 @@ module Top
         P.printStats();
         C.printStats();
         M.printStats();
+        // one line result, easy to grep in scripts
         std::cout << "\nRESULT cycles=" << P.finish_cycle
                   << " instructions=" << P.instructions_done
                   << " hits=" << C.n_hits << " misses=" << C.n_misses
@@ -757,6 +929,7 @@ module Top
                   << " mem_accesses=" << (M.n_reads + M.n_writes)
                   << " mismatches=" << P.n_data_mismatch << "\n";
         $;
+        // end the simulation
         stop simulation;
     end behavior
 end module
